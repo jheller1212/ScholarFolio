@@ -10,8 +10,10 @@ export interface StorySkin {
   theme: CardTheme;
   /** Gradient stops, top-left to bottom-right. */
   bg: [string, string];
-  /** Optional second colour block drawn across the slide (vivid). */
-  block: string | null;
+  /** The slide's colour block (its shape varies per slide). */
+  block: string;
+  /** Colour of the slide's sticker. */
+  sticker: string;
   text: string;
   muted: string;
   accent: string;
@@ -35,6 +37,28 @@ const VIVID_BLOCKS: Array<{ bg: [string, string]; block: string; text: string; m
   { bg: ['#8a2be2', '#d63dff'], block: '#3dd6ff', text: '#ffffff', muted: '#f4e6ff', accent: '#fff04d' },
 ];
 
+/** Per-slide block and sticker colours for the calmer themes. */
+const THEME_BLOCKS: Record<Exclude<CardTheme, 'vivid'>, Array<{ block: string; sticker: string }>> = {
+  dark: [
+    { block: '#1f5c5c', sticker: '#5eb5b5' },
+    { block: '#3b2a5e', sticker: '#f5b84b' },
+    { block: '#2d7d7d', sticker: '#ffffff' },
+    { block: '#5e2a4a', sticker: '#5eb5b5' },
+  ],
+  light: [
+    { block: '#cfe8e8', sticker: '#2d7d7d' },
+    { block: '#f6dcc8', sticker: '#c2410c' },
+    { block: '#dde3f3', sticker: '#1f6b6b' },
+    { block: '#ecdcf3', sticker: '#7c3aed' },
+  ],
+  sport: [
+    { block: '#f2600c', sticker: '#111827' },
+    { block: '#ffe1cc', sticker: '#f2600c' },
+    { block: '#fdba74', sticker: '#111827' },
+    { block: '#ffd2b3', sticker: '#111827' },
+  ],
+};
+
 export const STORY_THEME_ORDER: CardTheme[] = ['dark', 'light', 'vivid', 'sport'];
 
 export function isCardTheme(value: unknown): value is CardTheme {
@@ -47,7 +71,8 @@ export function storySkin(theme: CardTheme, slideIndex: number): StorySkin {
   const skin: StorySkin = {
     theme,
     bg: base.bg,
-    block: null,
+    block: '#000000',
+    sticker: base.accent,
     text: base.text,
     muted: base.muted,
     accent: base.accent,
@@ -58,22 +83,25 @@ export function storySkin(theme: CardTheme, slideIndex: number): StorySkin {
     track: light ? 'rgba(15,23,42,0.15)' : 'rgba(255,255,255,0.28)',
     trackFill: light ? base.accent : '#ffffff',
   };
-  if (theme === 'vivid') {
-    const v = VIVID_BLOCKS[((slideIndex % VIVID_BLOCKS.length) + VIVID_BLOCKS.length) % VIVID_BLOCKS.length];
-    return {
-      ...skin,
-      bg: v.bg,
-      block: v.block,
-      text: v.text,
-      muted: v.muted,
-      accent: v.accent,
-      barMuted: 'rgba(255,255,255,0.35)',
-      barHighlight: v.accent,
-      track: 'rgba(255,255,255,0.35)',
-      trackFill: '#ffffff',
-    };
+  const pick = <T,>(list: T[]): T => list[((slideIndex % list.length) + list.length) % list.length];
+  if (theme !== 'vivid') {
+    const b = pick(THEME_BLOCKS[theme]);
+    return { ...skin, block: b.block, sticker: b.sticker };
   }
-  return skin;
+  const v = pick(VIVID_BLOCKS);
+  return {
+    ...skin,
+    bg: v.bg,
+    block: v.block,
+    sticker: v.accent,
+    text: v.text,
+    muted: v.muted,
+    accent: v.accent,
+    barMuted: 'rgba(255,255,255,0.35)',
+    barHighlight: v.accent,
+    track: 'rgba(255,255,255,0.35)',
+    trackFill: '#ffffff',
+  };
 }
 
 /** CSS custom properties for a skin; the story's Tailwind classes read them. */
@@ -81,7 +109,8 @@ export function skinVars(skin: StorySkin): Record<string, string> {
   return {
     '--s-bg1': skin.bg[0],
     '--s-bg2': skin.bg[1],
-    '--s-block': skin.block ?? 'transparent',
+    '--s-block': skin.block,
+    '--s-sticker': skin.sticker,
     '--s-text': skin.text,
     '--s-muted': skin.muted,
     '--s-accent': skin.accent,
