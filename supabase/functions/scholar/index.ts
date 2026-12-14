@@ -160,14 +160,9 @@ async function getOpenAlexKey(): Promise<string> {
 }
 
 // --- SerpAPI fetch (primary) ---
-async function fetchViaSerpAPI(authorId: string) {
-  console.log(`[SerpAPI] Fetching profile for author ID: ${authorId}`);
-
-  if (!SERPAPI_KEY) {
-    throw new FetchError("SERPAPI_KEY not configured", 'UNAVAILABLE', { fallback: true });
-  }
-
-  // First request — get author profile + first page of articles
+/** The first-page request for a profile. A name-search preview makes this
+ *  exact call, so its response can be reused as the profile's first page. */
+function serpFirstPageUrl(authorId: string): URL {
   const serpUrl = new URL('https://serpapi.com/search.json');
   serpUrl.searchParams.set('api_key', SERPAPI_KEY);
   serpUrl.searchParams.set('engine', 'google_scholar_author');
@@ -175,8 +170,24 @@ async function fetchViaSerpAPI(authorId: string) {
   serpUrl.searchParams.set('sort', 'pubdate');
   serpUrl.searchParams.set('num', '100');
   serpUrl.searchParams.set('start', '0');
+  return serpUrl;
+}
 
-  const serpResponse = await serpFetch(serpUrl);
+// deno-lint-ignore no-explicit-any
+async function fetchViaSerpAPI(authorId: string, prefetchedFirstPage?: any) {
+  console.log(`[SerpAPI] Fetching profile for author ID: ${authorId}${prefetchedFirstPage ? ' (first page from search preview)' : ''}`);
+
+  if (!SERPAPI_KEY) {
+    throw new FetchError("SERPAPI_KEY not configured", 'UNAVAILABLE', { fallback: true });
+  }
+
+  // First request — get author profile + first page of articles
+  const authorData = prefetchedFirstPage ?? await fetchSerpFirstPage(authorId);
+  return buildSerpProfile(authorId, authorData);
+}
+
+async function fetchSerpFirstPage(authorId: string) {
+  const serpResponse = await serpFetch(serpFirstPageUrl(authorId));
   if (!serpResponse.ok) {
     const status = serpResponse.status;
     const errText = await serpResponse.text().catch(() => '');
@@ -188,8 +199,11 @@ async function fetchViaSerpAPI(authorId: string) {
     // key): nothing scraping fixes, surface as unavailable without scraping.
     throw new FetchError(`SerpAPI error: ${status}`, 'UNAVAILABLE', { fallback: status >= 500, upstreamStatus: status });
   }
-  const authorData = await serpResponse.json();
+  return await serpResponse.json();
+}
 
+// deno-lint-ignore no-explicit-any
+async function buildSerpProfile(authorId: string, authorData: any) {
   // SerpAPI also reports quota exhaustion as a 200 with an error field.
   if (typeof authorData.error === 'string' && isSerpQuotaMessage(authorData.error)) {
     console.error("[SerpAPI] quota error:", authorData.error);
@@ -535,7 +549,8 @@ async function refreshClaimedProfile(authorId: string, normalizedUrl: string, cu
 }
 
 // --- Main fetch with fallback ---
-async function fetchScholarProfile(authorId: string) {
+// deno-lint-ignore no-explicit-any
+async function fetchScholarProfile(authorId: string, prefetchedFirstPage?: any) {
   if (!authorId || typeof authorId !== 'string' || authorId.length < 12) {
     throw new Error("Invalid author ID format");
   }
@@ -544,7 +559,7 @@ async function fetchScholarProfile(authorId: string) {
   let source = 'serpapi';
 
   try {
-    rawData = await fetchViaSerpAPI(authorId);
+    rawData = await fetchViaSerpAPI(authorId, prefetchedFirstPage);
     console.log(`[Fetch] Successfully fetched via SerpAPI (${rawData.publications.length} publications)`);
   } catch (serpErr) {
     const serpError = serpErr instanceof FetchError
@@ -922,22 +937,42 @@ async function searchAuthorsByNameSerpAPI(query: string) {
   // preview just leaves that candidate with its paper-based "knownFor" line.
   const previews = await Promise.all(candidates.slice(0, PREVIEW_PROFILE_LIMIT).map(async (c) => {
     try {
-      const authorUrl = new URL('https://serpapi.com/search.json');
-      authorUrl.searchParams.set('api_key', SERPAPI_KEY);
-      authorUrl.searchParams.set('engine', 'google_scholar_author');
-      authorUrl.searchParams.set('author_id', c.authorId);
-      const resp = await serpFetch(authorUrl);
+      // Same request as a profile's first page (pubdate, 100 per page), so
+      // when the whole profile fits in it, opening this candidate next is a
+      // free cache hit instead of a second paid call.
+      const resp = await serpFetch(serpFirstPageUrl(c.authorId));
       if (!resp.ok) {
         console.warn(`[Search-SerpAPI] Preview fetch failed for ${c.authorId}: ${resp.status}`);
         return c;
       }
-      return applyProfilePreview(c, await resp.json());
+      const json = await resp.json();
+      await cachePreviewAsProfile(c.authorId, json);
+      return applyProfilePreview(c, json);
     } catch (e) {
       console.warn(`[Search-SerpAPI] Preview error for ${c.authorId}:`, redactSecrets(e instanceof Error ? e.message : String(e)));
       return c;
     }
   }));
   return [...previews, ...candidates.slice(PREVIEW_PROFILE_LIMIT)];
+}
+
+/** Store a search preview as the full profile when it already is one: the
+ *  author has no more articles than fit in the first page and nothing fresh
+ *  is cached yet. Never overwrites an existing unexpired row. Best effort. */
+// deno-lint-ignore no-explicit-any
+async function cachePreviewAsProfile(authorId: string, firstPage: any): Promise<void> {
+  try {
+    if (!firstPage?.author || !Array.isArray(firstPage.articles) || hasMoreArticles(firstPage)) return;
+    const normalizedUrl = `https://scholar.google.com/citations?user=${authorId}`;
+    const { data: existing } = await supabase
+      .from('scholar_cache').select('expires_at').eq('url', normalizedUrl).maybeSingle();
+    if (existing && new Date(existing.expires_at) > new Date()) return;
+    const profile = await fetchScholarProfile(authorId, firstPage);
+    await cacheProfile(normalizedUrl, profile);
+    console.log(`[Search-SerpAPI] Preview cached as full profile for ${authorId}`);
+  } catch (e) {
+    console.warn(`[Search-SerpAPI] Could not cache preview for ${authorId}:`, redactSecrets(e instanceof Error ? e.message : String(e)));
+  }
 }
 
 // --- Author search by name via direct scraping (fallback) ---
