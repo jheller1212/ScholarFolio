@@ -7,7 +7,7 @@ import { CARD_SIZES, renderYearCardSvg, type CardFormat } from '../lib/yearInRev
 import { cardFileName, downloadBlob, embeddedFontCss, renderYearCardPng, shareCardNatively } from '../lib/yearInReview/export';
 import { useFocusTrap } from '../hooks/useFocusTrap';
 import { trackEvent } from '../lib/analytics';
-import { withRef } from '../lib/entryAttribution';
+import { yearInReviewLink } from '../lib/yearInReview/links';
 
 interface YearInReviewModalProps {
   isOpen: boolean;
@@ -60,10 +60,13 @@ export function YearInReviewModal({ isOpen, onClose, author, profileUrl, sourceN
   const trapRef = useFocusTrap<HTMLDivElement>(onClose, isOpen);
 
   const review = useMemo(() => computeYearInReview(author, year), [author, year]);
-  const shareUrl = useMemo(() => withRef(`${profileUrl}${profileUrl.includes('?') ? '&' : '?'}review=${year}`, 'yir'), [profileUrl, year]);
   const urlLabel = profileUrl.replace(/^https?:\/\//, '').replace(/\/$/, '');
   const sourceLabel = `Data: ${sourceName}${dataAsOf ? `, ${formatDate(dataAsOf)}` : ''}`;
-  const caption = useMemo(() => buildCaption(review, { profileUrl: shareUrl, platform }), [review, shareUrl, platform]);
+  const linkFor = (source: Platform) => yearInReviewLink(profileUrl, year, source);
+  const caption = useMemo(
+    () => buildCaption(review, { profileUrl: yearInReviewLink(profileUrl, year, platform), platform }),
+    [review, profileUrl, year, platform]
+  );
 
   useEffect(() => {
     if (!isOpen) return;
@@ -128,7 +131,8 @@ export function YearInReviewModal({ isOpen, onClose, author, profileUrl, sourceN
   const openIntent = (p: typeof PLATFORMS[number]) => {
     if (!p.intent) return;
     trackEvent('year_in_review_share', { year, format, channel: p.id });
-    window.open(p.intent(buildCaption(review, { profileUrl: shareUrl, platform: p.id }), shareUrl), '_blank', 'noopener,noreferrer,width=640,height=560');
+    const url = linkFor(p.id);
+    window.open(p.intent(buildCaption(review, { profileUrl: url, platform: p.id }), url), '_blank', 'noopener,noreferrer,width=640,height=560');
   };
 
   const canNativeShare = typeof navigator !== 'undefined' && 'share' in navigator && 'canShare' in navigator;
