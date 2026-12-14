@@ -1,5 +1,6 @@
 import type { Author, Publication } from '../../types/scholar';
 import { coAuthorsOf } from '../../utils/authorIdentity';
+import { venueDisplayName } from '../../utils/venue';
 
 /**
  * "Year in review": a researcher's year, Spotify-Wrapped style, computed from
@@ -110,7 +111,7 @@ export function computeYearInReview(author: Author, year: number = CURRENT_YEAR(
     name: author.name,
     affiliation: author.affiliation ?? '',
     publicationsThisYear: thisYear.length,
-    topVenue: mostFrequent(thisYear.map(p => p.venue)),
+    topVenue: mostFrequent(thisYear.map(p => venueDisplayName(p.venue))),
     citationsThisYear,
     citationsLastYear,
     citationGrowthPct,

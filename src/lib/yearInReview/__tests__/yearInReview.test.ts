@@ -25,7 +25,7 @@ describe('computeYearInReview', () => {
   const pubs = [
     pub({ title: 'Old paper', year: YEAR - 2, authors: ['Ada Lovelace', 'Charles Babbage'], citations: 50 }),
     pub({ title: 'New paper one', year: YEAR, authors: ['Ada Lovelace', 'Charles Babbage', 'Mary Somerville'], venue: 'Journal of Engines', citations: 3 }),
-    pub({ title: 'New paper two', year: YEAR, authors: ['Ada Lovelace', 'Luigi Menabrea'], venue: 'Journal of Engines', citations: 9 }),
+    pub({ title: 'New paper two', year: YEAR, authors: ['Ada Lovelace', 'Luigi Menabrea'], venue: 'Journal of Engines 37 (3), 101952, ' + YEAR, citations: 9 }),
   ];
   const r = computeYearInReview(author(pubs, { [String(YEAR - 1)]: 100, [String(YEAR)]: 150 }), YEAR);
 

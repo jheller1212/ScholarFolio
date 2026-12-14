@@ -136,9 +136,10 @@ export function renderYearCardSvg(r: YearInReview, opts: CardOptions): string {
   parts.push(textLines(nameLines, M, y, nameSize, { family: SERIF, weight: 700, fill: '#ffffff', lineHeight: nameSize * 1.1 }));
   y += nameLines.length * nameSize * 1.1;
   if (r.affiliation) {
-    const affLines = wrapText(r.affiliation, isLandscape ? 70 : 52, 1);
-    parts.push(textLines(affLines, M, y + 6, Math.round(26 * scale), { family: SANS, weight: 400, fill: '#cbd5e1' }));
-    y += 26 * scale + 6;
+    const affSize = Math.round(26 * scale);
+    const affLines = wrapText(r.affiliation, isLandscape ? 70 : 52, isLandscape ? 1 : 2);
+    parts.push(textLines(affLines, M, y + 6, affSize, { family: SANS, weight: 400, fill: '#cbd5e1', lineHeight: affSize * 1.25 }));
+    y += affLines.length * affSize * 1.25 + 6;
   }
   y += isStory ? 90 : isLandscape ? 40 : 56;
 
@@ -151,13 +152,13 @@ export function renderYearCardSvg(r: YearInReview, opts: CardOptions): string {
     parts.push(`<text x="${x}" y="${y + statSize}" font-family="${SANS}" font-weight="700" font-size="${statSize}" fill="#ffffff">${esc(s.value)}</text>`);
     parts.push(textLines(wrapText(s.label, 18, 2), x, y + statSize + labelSize + 12, labelSize, { family: SANS, weight: 400, fill: '#94a3b8', lineHeight: labelSize * 1.15 }));
   });
-  y += statSize + labelSize * 2 + (isStory ? 110 : isLandscape ? 36 : 70);
+  y += statSize + labelSize * 2 + (isStory ? 110 : isLandscape ? 36 : 52);
 
   // Highlights and chart. Landscape: side by side. Square/story: stacked, and
   // a highlight that would run into the chart is dropped (the chart carries
   // more information than a third sentence).
   const hlAll = (isLandscape ? r.highlights.slice(1) : r.highlights).slice(0, isStory ? 4 : isLandscape ? 3 : 3);
-  const footerSpace = isLandscape ? 96 : isStory ? 200 : 130;
+  const footerSpace = isLandscape ? 96 : isStory ? 200 : 120;
   if (isLandscape) {
     const chartX = M + Math.round(contentW * 0.62);
     const chartW = contentW - Math.round(contentW * 0.62);
@@ -173,7 +174,7 @@ export function renderYearCardSvg(r: YearInReview, opts: CardOptions): string {
     }
     if (r.citationSeries.length && chartH > 90) parts.push(miniChart(r, chartX, chartTop, chartW, chartH));
   } else {
-    const chartH = isStory ? 320 : 220;
+    const chartH = isStory ? 320 : 200;
     const chartTop = H - footerSpace - chartH;
     const hasChart = r.citationSeries.length > 0;
     const limit = hasChart ? chartTop - 24 : H - footerSpace;
