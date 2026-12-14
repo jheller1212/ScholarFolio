@@ -74,9 +74,9 @@ export function NarrativeCvTab({ data, geoData }: NarrativeCvTabProps) {
     <div className="space-y-6">
       <div>
         <div className="flex items-center gap-2 mb-1">
-          <h3 className="text-sm font-semibold text-gray-900 dark:text-gray-100">
+          <h2 className="text-sm font-semibold text-gray-900 dark:text-gray-100">
             Narrative CV Export
-          </h3>
+          </h2>
           <span className="px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-400 rounded-full leading-none">Beta</span>
         </div>
         <p className="text-xs text-gray-500 dark:text-gray-400 mb-4">

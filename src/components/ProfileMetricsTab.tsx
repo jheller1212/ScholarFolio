@@ -1,3 +1,4 @@
+import { h5SinceYear } from '../services/metrics/citation/h-index';
 import React, { useState } from 'react';
 import { ChevronDown, ChevronUp } from 'lucide-react';
 import { MetricsCard, MetricsCardSkeleton } from './MetricsCard';
@@ -22,10 +23,20 @@ const GRID = 'grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-
 
 function SectionTitle({ dotClass, children }: { dotClass: string; children: React.ReactNode }) {
   return (
-    <h3 className="text-base font-semibold text-gray-900 dark:text-gray-100 mb-3 flex items-center gap-2">
+    <h2 className="text-base font-semibold text-gray-900 dark:text-gray-100 mb-3 flex items-center gap-2">
       <span className={`w-1.5 h-1.5 rounded-full ${dotClass}`}></span>{children}
-    </h3>
+    </h2>
   );
+}
+
+/** A metric that was never computed (partial cache, failed follow-up) shows a
+ *  dash, not a misleading 0. */
+const MISSING = '—';
+function has(v: unknown): v is number {
+  return typeof v === 'number' && Number.isFinite(v);
+}
+function num(v: unknown, format?: (n: number) => string | number): string | number {
+  return has(v) ? (format ? format(v) : v) : MISSING;
 }
 
 export function ProfileMetricsTab({ data, onPIndexResult, isOpenAlexProfile }: ProfileMetricsTabProps) {
@@ -36,38 +47,47 @@ export function ProfileMetricsTab({ data, onPIndexResult, isOpenAlexProfile }: P
   const { metrics, fieldMetrics, s2Stats } = data;
   const hasInfluential = !!s2Stats && s2Stats.totalInfluentialCitations > 0;
 
+  // Whatever the metrics payload is missing, the publication list on screen
+  // can still answer the simple questions.
+  const pubs = data.publications ?? [];
+  const totalPublications = has(metrics.totalPublications) && metrics.totalPublications > 0 ? metrics.totalPublications : pubs.length;
+  const uniqueAuthors = new Set(pubs.flatMap(p => p.authors ?? []).map(a => a.trim().toLowerCase()).filter(Boolean)).size;
+  const totalCoAuthors = has(metrics.totalCoAuthors) && metrics.totalCoAuthors > 0 ? metrics.totalCoAuthors : Math.max(0, uniqueAuthors - 1);
+  const noCitations = data.totalCitations === 0;
+  const unavailable = 'Not available yet';
+
   const impactCards: React.ReactNode[] = [
     <MetricsCard key="cit" title="Total Citations" value={data.totalCitations.toLocaleString()} icon="citations" />,
-    <MetricsCard key="h" title="h-index" value={metrics.hIndex} icon="hIndex" />,
-    <MetricsCard key="i10" title="i10-index" value={metrics.i10Index} icon="i10Index" />,
-    <MetricsCard key="h5" title="h5-index" value={metrics.h5Index} subtitle="Last 5 years" icon="h5Index" />,
-    <MetricsCard key="g" title="g-index" value={metrics.gIndex} icon="gIndex" />,
-    <MetricsCard key="pubs" title="Publications" value={metrics.totalPublications} icon="publications" />,
-    <MetricsCard key="ppy" title="Pubs Per Year" value={metrics.publicationsPerYear} icon="pubsPerYear" />,
-    <MetricsCard key="cpp" title="Citations/Paper" value={metrics.avgCitationsPerPaper} icon="avgCitationsPerPaper" />,
-    <MetricsCard key="cpy" title="Citations/Year" value={metrics.avgCitationsPerYear} icon="citationsPerYear" />,
+    <MetricsCard key="h" title="h-index" value={num(metrics.hIndex)} icon="hIndex" />,
+    <MetricsCard key="i10" title="i10-index" value={num(metrics.i10Index)} icon="i10Index" />,
+    <MetricsCard key="h5" title="h5-index" value={num(metrics.h5Index)} subtitle={`Papers since ${h5SinceYear()}`} icon="h5Index" />,
+    <MetricsCard key="g" title="g-index" value={num(metrics.gIndex)} icon="gIndex" />,
+    <MetricsCard key="pubs" title="Publications" value={totalPublications} icon="publications" />,
+    <MetricsCard key="ppy" title="Pubs Per Year" value={metrics.publicationsPerYear || MISSING} icon="pubsPerYear" />,
+    <MetricsCard key="cpp" title="Citations/Paper" value={num(metrics.avgCitationsPerPaper)} icon="avgCitationsPerPaper" />,
+    <MetricsCard key="cpy" title="Citations/Year" value={num(metrics.avgCitationsPerYear)} icon="citationsPerYear" />,
     <MetricsCard
       key="growth"
       title="Citation Growth"
-      value={`${metrics.citationGrowthRate > 0 ? '+' : ''}${metrics.citationGrowthRate}%`}
-      subtitle="3-year avg. growth rate"
+      value={has(metrics.citationGrowthRate) && !noCitations ? `${metrics.citationGrowthRate > 0 ? '+' : ''}${metrics.citationGrowthRate}%` : MISSING}
+      subtitle={has(metrics.citationGrowthRate) && !noCitations ? '3-year avg. growth rate' : noCitations ? 'No citations yet' : unavailable}
       icon="citationGrowth"
     />,
     <MetricsCard
       key="half"
       title="Citation Half-Life"
-      value={`${metrics.citationHalfLife} yr${metrics.citationHalfLife !== 1 ? 's' : ''}`}
-      subtitle="Years to 50% of citations"
+      value={has(metrics.citationHalfLife) && !noCitations ? `${metrics.citationHalfLife} yr${metrics.citationHalfLife !== 1 ? 's' : ''}` : MISSING}
+      subtitle={has(metrics.citationHalfLife) && !noCitations ? 'Recent complete years holding 50% of citations' : noCitations ? 'No citations yet' : unavailable}
       icon="halfLife"
     />,
     <MetricsCard
       key="gini"
       title="Citation Gini"
-      value={metrics.citationGini}
-      subtitle={metrics.citationGini >= 0.7 ? 'Concentrated' : metrics.citationGini >= 0.4 ? 'Moderate' : 'Spread evenly'}
+      value={has(metrics.citationGini) && !noCitations ? metrics.citationGini : MISSING}
+      subtitle={!has(metrics.citationGini) || noCitations ? (noCitations ? 'No citations yet' : unavailable) : metrics.citationGini >= 0.7 ? 'Concentrated' : metrics.citationGini >= 0.4 ? 'Moderate' : 'Spread evenly'}
       icon="gini"
     />,
-    <MetricsCard key="age" title="Citations/Career Yr" value={metrics.ageNormalizedRate} subtitle="Age-normalized rate" icon="ageNormalized" />,
+    <MetricsCard key="age" title="Citations/Career Yr" value={num(metrics.ageNormalizedRate)} subtitle={has(metrics.ageNormalizedRate) ? 'Age-normalized rate' : unavailable} icon="ageNormalized" />,
   ];
   if (hasInfluential && s2Stats) {
     impactCards.push(
@@ -98,7 +118,7 @@ export function ProfileMetricsTab({ data, onPIndexResult, isOpenAlexProfile }: P
           ))}
         </div>
         {hasInfluential && (
-          <p className={`${mobileHidden} text-[10px] text-gray-400 dark:text-gray-500 mt-1`}>
+          <p className={`${mobileHidden} text-xs text-gray-500 dark:text-gray-400 mt-1`}>
             Influential Citations from{' '}
             <a href="https://www.semanticscholar.org" target="_blank" rel="noopener noreferrer" className="underline hover:text-gray-500">Semantic Scholar</a>
             {' '}— counts may differ from Google Scholar as coverage varies.
@@ -169,14 +189,16 @@ export function ProfileMetricsTab({ data, onPIndexResult, isOpenAlexProfile }: P
       <div className={mobileHidden}>
         <SectionTitle dotClass="bg-cat-collab-from">Collaboration Metrics</SectionTitle>
         <div className={GRID}>
-          <MetricsCard title="Co-authors" value={metrics.totalCoAuthors} icon="coAuthors" />
-          <MetricsCard title="Avg Authors/Paper" value={metrics.averageAuthors} icon="avgAuthors" />
-          <MetricsCard title="Solo Author Rate" value={`${metrics.soloAuthorScore}%`} icon="soloAuthor" />
-          <MetricsCard title="Collaboration Rate" value={`${metrics.collaborationScore}%`} icon="network" />
+          <MetricsCard title="Co-authors" value={totalCoAuthors} icon="coAuthors" />
+          <MetricsCard title="Avg Authors/Paper" value={num(metrics.averageAuthors)} icon="avgAuthors" />
+          <MetricsCard title="Solo Author Rate" value={num(metrics.soloAuthorScore, n => `${n}%`)} icon="soloAuthor" />
+          <MetricsCard title="Collaboration Rate" value={num(metrics.collaborationScore, n => `${n}%`)} icon="network" />
           <MetricsCard
             title="Top Co-author"
-            value={metrics.topCoAuthor ? extractLastName(metrics.topCoAuthor) : 'N/A'}
-            subtitle={`${metrics.topCoAuthorPapers} papers`}
+            value={metrics.topCoAuthor && metrics.topCoAuthorPapers > 0 ? extractLastName(metrics.topCoAuthor) : '—'}
+            subtitle={metrics.topCoAuthor && metrics.topCoAuthorPapers > 0
+              ? `${metrics.topCoAuthorPapers} paper${metrics.topCoAuthorPapers !== 1 ? 's' : ''}`
+              : 'No co-authored papers yet'}
             icon="topCoAuthor"
           />
         </div>

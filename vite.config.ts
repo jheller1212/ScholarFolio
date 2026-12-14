@@ -12,9 +12,14 @@ export default defineConfig({
     sourcemap: 'hidden',
     rollupOptions: {
       output: {
-        manualChunks: {
-          'recharts-vendor': ['recharts'],
-          'd3-vendor': ['d3-selection', 'd3-force', 'd3-drag', 'd3-zoom', 'd3-scale', 'd3-scale-chromatic'],
+        // Function form: the object form let React fall into the recharts chunk,
+        // which made every page preload recharts and d3 (900 KB) for nothing.
+        manualChunks(id) {
+          if (!id.includes('node_modules')) return undefined;
+          if (/node_modules\/(react|react-dom|scheduler)\//.test(id)) return 'react-vendor';
+          if (/node_modules\/(recharts|victory-vendor|lodash|react-smooth|recharts-scale|eventemitter3|fast-equals|decimal\.js-light|internmap)\//.test(id)) return 'recharts-vendor';
+          if (/node_modules\/d3-/.test(id)) return 'd3-vendor';
+          return undefined;
         },
       },
     },

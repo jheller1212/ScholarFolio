@@ -15,6 +15,14 @@ describe('nameToSlug', () => {
     expect(nameToSlug('Łukasz Wałęsa')).toBe('lukasz-walesa');
   });
 
+  it('falls back to the Scholar id when a name has no Latin letters', () => {
+    expect(nameToSlug('王小明')).toBe('');
+    expect(nameToSlug('王小明', 'NOSPtp8AAAAJ')).toBe('nosptp8aaaaj');
+    expect(nameToSlug('Иван Петров', 'AbCdEf12345_')).toBe('abcdef12345');
+    // A usable Latin slug still wins over the id.
+    expect(nameToSlug('Jonas Heller', 'NOSPtp8AAAAJ')).toBe('jonas-heller');
+  });
+
   it('never ends in a hyphen after truncation', () => {
     const slug = nameToSlug('Abcdefghij Abcdefghij Abcdefghij Abcdefgh Xyz');
     expect(slug.length).toBeLessThanOrEqual(40);

@@ -9,7 +9,8 @@ import { LandingSeoSections } from './LandingSeoSections';
 import { ExamplePortfolioCard } from './ExamplePortfolioCard';
 
 interface LandingPageProps {
-  onSearch: (url: string) => void;
+  /** bypassCredits: the example portfolio is a demo and never spends a lookup. */
+  onSearch: (url: string, bypassCredits?: boolean) => void;
   loading: boolean;
   error?: string | null;
   onNavigate?: (page: 'home' | 'about' | 'terms' | 'privacy' | 'changelog') => void;
@@ -104,7 +105,10 @@ export function LandingPage({ onSearch, loading, error, onNavigate, authControls
             {authControls}
             <button
               onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-              className="p-1.5 hover:bg-gray-100 dark:hover:bg-slate-700 rounded-lg transition-colors"
+              className="p-1.5 min-h-[40px] min-w-[40px] flex items-center justify-center hover:bg-gray-100 dark:hover:bg-slate-700 rounded-lg transition-colors"
+              aria-label={mobileMenuOpen ? 'Close menu' : 'Open menu'}
+              aria-expanded={mobileMenuOpen}
+              aria-controls="landing-mobile-menu"
             >
               {mobileMenuOpen ? <X className="h-5 w-5 text-gray-600 dark:text-gray-400" /> : <Menu className="h-5 w-5 text-gray-600 dark:text-gray-400" />}
             </button>
@@ -112,7 +116,7 @@ export function LandingPage({ onSearch, loading, error, onNavigate, authControls
         </div>
         {/* Mobile menu */}
         {mobileMenuOpen && (
-          <div className="sm:hidden border-t border-gray-100 dark:border-slate-700 bg-white/90 dark:bg-slate-900/90 backdrop-blur-lg">
+          <div id="landing-mobile-menu" className="sm:hidden border-t border-gray-100 dark:border-slate-700 bg-white/90 dark:bg-slate-900/90 backdrop-blur-lg">
             <div className="px-6 py-4 space-y-3">
               <a href="#features" onClick={() => setMobileMenuOpen(false)} className="block text-sm text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-gray-100">
                 What it shows
@@ -137,13 +141,13 @@ export function LandingPage({ onSearch, loading, error, onNavigate, authControls
       <section className="relative pt-24 pb-10 px-6">
         <div className="max-w-3xl mx-auto text-center">
           <h1 className="animate-fade-up animate-delay-150 font-serif text-5xl md:text-6xl lg:text-7xl font-bold tracking-tight text-[#1e293b] dark:text-gray-100 mb-4 leading-[1.05]">
-            Claim your
+            See your research
             <br />
-            <span className="gradient-text">research profile</span>
+            <span className="gradient-text">at a glance</span>
           </h1>
 
           <p className="animate-fade-up animate-delay-250 text-base md:text-lg text-[#64748b] dark:text-gray-400 max-w-xl mx-auto mb-8 leading-relaxed">
-            A free, open-source research profile and a funder-ready narrative CV, built from your Google Scholar record — at a URL like <span className="font-medium text-[#2d7d7d]">scholarfolio.org/your-name</span>.
+            Search your name and get a free, open-source research profile built from your Google Scholar record: citation trends, co-author network, and a narrative CV (a plain-language account of your work, in the format funders such as NWO and ERC ask for). Keep it at <span className="font-medium text-[#2d7d7d] dark:text-[#5bbdbd]">scholarfolio.org/your-name</span>.
           </p>
 
           {/* Search area — name search primary */}
@@ -154,7 +158,7 @@ export function LandingPage({ onSearch, loading, error, onNavigate, authControls
           <div className="animate-fade-up animate-delay-350 mt-4 flex flex-wrap items-center justify-center gap-x-5 gap-y-3">
             <button
               type="button"
-              onClick={() => onSearch(EXAMPLE_PROFILE_URL)}
+              onClick={() => onSearch(EXAMPLE_PROFILE_URL, true)}
               disabled={loading}
               className="inline-flex items-center gap-2 rounded-lg border border-[#2d7d7d]/40 bg-white/70 dark:bg-slate-800/70 px-4 py-2 text-sm font-medium text-[#2d7d7d] hover:border-[#2d7d7d] hover:bg-[#eaf4f4] dark:hover:bg-[#2d7d7d]/15 disabled:opacity-50 transition-colors"
             >
@@ -168,7 +172,7 @@ export function LandingPage({ onSearch, loading, error, onNavigate, authControls
               className="inline-flex items-center gap-2 text-sm text-gray-500 dark:text-gray-400 hover:text-[#2d7d7d] transition-colors group"
             >
               <Link className="h-3.5 w-3.5" />
-              <span>Or paste a Google Scholar URL</span>
+              <span>Or paste a Google Scholar URL, ORCID iD or OpenAlex link</span>
               <ArrowRight className="h-3.5 w-3.5 opacity-0 -translate-x-1 group-hover:opacity-100 group-hover:translate-x-0 transition-all" />
             </button>
           </div>
@@ -179,13 +183,16 @@ export function LandingPage({ onSearch, loading, error, onNavigate, authControls
             </div>
           )}
 
-          <p className="animate-fade-up animate-delay-350 mt-4 text-xs text-[#94a3b8] dark:text-gray-500">
-            Free and open source. No ads, no paywall. Numbers are context, not verdict.
+          <p className="animate-fade-up animate-delay-350 mt-4 text-sm text-[#2d7d7d] dark:text-[#5bbdbd]">
+            New: your <span className="font-semibold">{new Date().getFullYear()} in review</span>, a one-page card of your research year to post on LinkedIn, X, Bluesky or Threads. Open your profile and click “Year in review”. Free, no account needed.
+          </p>
+          <p className="animate-fade-up animate-delay-350 mt-3 text-xs text-[#94a3b8] dark:text-gray-500">
+            Free and open source, no ads. A few fresh Google Scholar lookups without an account (they cost us an API call each); cached profiles, shared links and OpenAlex profiles are unlimited. Numbers are context, not verdict.
           </p>
         </div>
 
         <div className="animate-fade-up animate-delay-350 mt-12">
-          <ExamplePortfolioCard onOpen={() => onSearch(EXAMPLE_PROFILE_URL)} />
+          <ExamplePortfolioCard onOpen={() => onSearch(EXAMPLE_PROFILE_URL, true)} />
         </div>
       </section>
 
@@ -197,7 +204,7 @@ export function LandingPage({ onSearch, loading, error, onNavigate, authControls
               Your research, one link away
             </h2>
             <p className="text-sm text-[#64748b] dark:text-gray-400 max-w-lg mx-auto">
-              A clear, honest picture of your research — impact metrics, p-index, collaboration network, and more — built from your Google Scholar profile, shareable in one click.
+              A clear, honest picture of your research — impact metrics, the p-index (where each paper ranks among papers from the same journal and year), collaboration network, and more — built from your Google Scholar profile, shareable in one click.
             </p>
           </div>
 
@@ -220,7 +227,7 @@ export function LandingPage({ onSearch, loading, error, onNavigate, authControls
               {
                 icon: Gauge,
                 title: "Field-Normalized Impact & P-Index",
-                description: "FWCI, Mean Journal Impact, and the p-index — see how your papers perform relative to their field, venue, and publication year, with authorship weighting.",
+                description: "FWCI, Mean Journal Impact, and the p-index: each paper's citation percentile among papers from the same journal and year, so a young paper in a small field isn't judged against a decade-old classic.",
                 color: '#6b5b8a',
                 bg: '#f3f0f8',
               },

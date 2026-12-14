@@ -41,10 +41,10 @@ export function ResearcherNarrative({ data, geoData, onSearch, pIndexResult, sch
 
   return (
     <div>
-      <h3 className="text-sm font-semibold text-gray-900 dark:text-gray-100 flex items-center mb-3">
+      <h2 className="text-sm font-semibold text-gray-900 dark:text-gray-100 flex items-center mb-3">
         <FileText className="h-4 w-4 text-[#2d7d7d] mr-2" />
         Research Profile
-      </h3>
+      </h2>
 
       <NarrativeBody narrative={narrative} extras={extras} linkifyText={linkifyText} />
 

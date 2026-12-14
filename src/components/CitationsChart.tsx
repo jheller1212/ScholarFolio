@@ -12,6 +12,8 @@ import type { TimeRange, Publication } from '../types/scholar';
 interface CitationsChartProps {
   citationsPerYear: Record<string, number>;
   citationGraphSource?: 'cited_by_graph' | 'scraped_chart';
+  /** Profile total; 0 means "no citations yet" rather than "graph missing". */
+  totalCitations?: number;
   publications?: Publication[];
 }
 
@@ -121,7 +123,7 @@ const YoYLabel = (props: LabelProps) => {
 
 const tooltipStyle = "bg-white/95 dark:bg-slate-800/95 backdrop-blur-sm shadow-lg border border-gray-100 dark:border-slate-700 rounded-lg p-3 text-xs";
 
-export function CitationsChart({ citationsPerYear, publications = [] }: CitationsChartProps) {
+export function CitationsChart({ citationsPerYear, citationGraphSource, totalCitations, publications = [] }: CitationsChartProps) {
   const [timeRange, setTimeRange] = useState<TimeRange>('all');
 
   // All hooks must be called unconditionally (Rules of Hooks).
@@ -282,16 +284,39 @@ export function CitationsChart({ citationsPerYear, publications = [] }: Citation
   }, [timeRange, safeData]);
 
   // --- Empty data guard (after all hooks) ---
-  if (!hasData) {
+  // A profile with no citations yet has nothing to chart: that is not an error.
+  if (!hasData && totalCitations === 0) {
+    return (
+      <div className="flex items-start gap-2 bg-[#eaf4f4]/60 dark:bg-[#2d7d7d]/10 border border-[#2d7d7d]/20 rounded-lg px-3 py-2 text-xs text-gray-700 dark:text-gray-300" role="status">
+        <Info className="h-4 w-4 text-[#2d7d7d] flex-shrink-0 mt-0.5" aria-hidden="true" />
+        <div>
+          <p className="font-medium">No citations yet</p>
+          <p className="text-gray-600 dark:text-gray-400 mt-0.5">
+            Citations usually start appearing 1-2 years after publication. The chart fills in as they arrive.
+          </p>
+        </div>
+      </div>
+    );
+  }
+  // The profile has citations but Scholar's per-year graph was not captured.
+  if (!hasData && !citationGraphSource) {
     return (
       <div className="flex items-start gap-2 bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800 rounded-lg px-3 py-2 text-xs text-amber-800 dark:text-amber-300">
         <Info className="h-4 w-4 text-amber-500 flex-shrink-0 mt-0.5" />
         <div>
           <p className="font-medium">Citation graph unavailable</p>
-          <p className="text-amber-600 mt-0.5">
+          <p className="text-amber-600 dark:text-amber-400 mt-0.5">
             Google Scholar's citation-per-year data could not be retrieved. Try reloading to fetch fresh data.
           </p>
         </div>
+      </div>
+    );
+  }
+  if (!hasData) {
+    return (
+      <div className="flex items-start gap-2 bg-gray-50 dark:bg-slate-800 border border-gray-200 dark:border-slate-700 rounded-lg px-3 py-2 text-xs text-gray-600 dark:text-gray-400" role="status">
+        <Info className="h-4 w-4 text-gray-400 flex-shrink-0 mt-0.5" aria-hidden="true" />
+        <p>Google Scholar lists no per-year citation data for this profile yet.</p>
       </div>
     );
   }

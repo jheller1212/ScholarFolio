@@ -21,6 +21,7 @@ export interface AuthorSearchResult {
 export const scholarService = {
   searchAuthors: async (query: string): Promise<AuthorSearchResult[]> => {
     const errors: string[] = [];
+    let code = 'SEARCH_FAILED';
 
     // Try edge function (SerpAPI) first
     try {
@@ -53,9 +54,11 @@ export const scholarService = {
         return [];
       } else {
         const errData = await response.json().catch(() => ({}));
-        throw new Error(errData.error || `Edge function HTTP ${response.status}`);
+        throw new ApiError(errData.error || `Edge function HTTP ${response.status}`, typeof errData.code === 'string' && errData.code ? errData.code : (response.status === 429 ? 'RATE_LIMITED' : 'SEARCH_FAILED'));
       }
     } catch (e) {
+      if (e instanceof ApiError) code = e.code;
+      else if (e instanceof Error && (e.name === 'AbortError' || e.name === 'TimeoutError')) code = 'TIMEOUT';
       const msg = e instanceof Error ? e.message : String(e);
       console.warn('[ScholarService] Edge function author search failed:', msg);
       errors.push(msg);
@@ -63,8 +66,8 @@ export const scholarService = {
 
     const fullError = `Author search failed: ${errors.join(' | ')}`;
     console.error('[ScholarService]', fullError);
-    logCaughtError(new Error(fullError), 'profile', 'ScholarService', 'searchAuthors', { query });
-    throw new Error(fullError);
+    logCaughtError(new Error(fullError), 'profile', 'ScholarService', 'searchAuthors', { query, code });
+    throw new ApiError(fullError, code);
   },
 
   /** Normalized profile URL for any input that identifies a Scholar profile — a
@@ -114,7 +117,7 @@ export const scholarService = {
       return buildAuthorResult(data);
     } catch (err) {
       // Surface user-actionable errors directly
-      if (err instanceof ApiError && (err.code === 'CREDITS_EXHAUSTED' || err.code === 'RATE_LIMITED')) {
+      if (err instanceof ApiError && PASSTHROUGH_CODES.has(err.code)) {
         throw err;
       }
       const edgeMsg = err instanceof ApiError ? err.message : '';
@@ -126,22 +129,42 @@ export const scholarService = {
   }
 };
 
+/** Error codes the edge function (or this client) sets that carry their own
+ *  user-facing copy (see lib/profileErrors.ts); everything else collapses to
+ *  FETCH_ERROR. */
+const PASSTHROUGH_CODES = new Set([
+  'CREDITS_EXHAUSTED', 'RATE_LIMITED', 'TIMEOUT', 'CAPTCHA', 'NOT_FOUND', 'PRIVATE', 'UPSTREAM_QUOTA', 'NO_DATA',
+]);
+
+/** A fresh SerpAPI fetch can take ~20-30s; a hung request must still end. */
+const PROFILE_FETCH_TIMEOUT_MS = 45000;
+
 async function fetchViaEdgeFunction(normalizedUrl: string, cacheOnly?: boolean) {
   // Get the current session token for authenticated credit tracking
   const { data: { session } } = await supabase.auth.getSession();
   const token = session?.access_token || import.meta.env.VITE_SUPABASE_ANON_KEY || '';
 
-  const response = await fetch(
-    `${import.meta.env.VITE_SUPABASE_URL || ''}/functions/v1/scholar`,
-    {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': `Bearer ${token}`
-      },
-      body: JSON.stringify({ profileUrl: normalizedUrl, ...(cacheOnly ? { cacheOnly: true } : {}) })
+  let response: Response;
+  try {
+    response = await fetch(
+      `${import.meta.env.VITE_SUPABASE_URL || ''}/functions/v1/scholar`,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${token}`
+        },
+        body: JSON.stringify({ profileUrl: normalizedUrl, ...(cacheOnly ? { cacheOnly: true } : {}) }),
+        signal: timeoutSignal(PROFILE_FETCH_TIMEOUT_MS)
+      }
+    );
+  } catch (err) {
+    const name = err instanceof Error ? err.name : '';
+    if (name === 'AbortError' || name === 'TimeoutError') {
+      throw new ApiError('The profile lookup timed out. Please try again.', 'TIMEOUT');
     }
-  );
+    throw err;
+  }
 
   if (!response.ok) {
     let errorData;
@@ -150,10 +173,15 @@ async function fetchViaEdgeFunction(normalizedUrl: string, cacheOnly?: boolean) 
     } catch {
       errorData = { error: `HTTP ${response.status}` };
     }
-    // Map HTTP status codes to specific error codes for the caller
-    let code = errorData.code || 'FETCH_ERROR';
-    if (response.status === 403) code = 'CREDITS_EXHAUSTED';
-    if (response.status === 429) code = 'RATE_LIMITED';
+    // The body's `code` (CAPTCHA, NOT_FOUND, PRIVATE, UPSTREAM_QUOTA, TIMEOUT, ...)
+    // wins; HTTP status only fills in when the body carries none.
+    let code: string = typeof errorData.code === 'string' && errorData.code ? errorData.code : 'FETCH_ERROR';
+    if (code === 'FETCH_ERROR') {
+      if (response.status === 403) code = 'CREDITS_EXHAUSTED';
+      if (response.status === 429) code = 'RATE_LIMITED';
+      if (response.status === 404) code = 'NOT_FOUND';
+      if (response.status === 504) code = 'TIMEOUT';
+    }
     throw new ApiError(errorData.error || 'Edge function error', code);
   }
 

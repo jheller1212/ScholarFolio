@@ -29,12 +29,12 @@ export function TopicsList({ topics = [], compact = false }: TopicsListProps) {
             href={topic.url}
             target="_blank"
             rel="noopener noreferrer"
-            className={`inline-flex items-center space-x-1 px-1.5 py-0.5 bg-[#eaf4f4] dark:bg-[#2d7d7d]/20 hover:bg-[#d5ecec] dark:hover:bg-[#2d7d7d]/30 text-[#2d7d7d] dark:text-[#5bbdbd] rounded-full transition-colors ${
-              compact ? 'text-[10px]' : 'text-xs'
+            className={`inline-flex items-center space-x-1 px-2 py-0.5 min-h-[40px] sm:min-h-0 bg-[#eaf4f4] dark:bg-[#2d7d7d]/20 hover:bg-[#d5ecec] dark:hover:bg-[#2d7d7d]/30 text-[#1f5c5c] dark:text-[#5bbdbd] rounded-full transition-colors ${
+              compact ? 'text-[11px] sm:text-[10px]' : 'text-xs'
             }`}
             title={topicName}
           >
-            <Hash className={compact ? 'h-2.5 w-2.5' : 'h-3 w-3'} />
+            <Hash className={compact ? 'h-2.5 w-2.5' : 'h-3 w-3'} aria-hidden="true" />
             <span>{topicName}</span>
           </a>
         );

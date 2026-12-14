@@ -10,6 +10,7 @@ import { Network, BookOpen, Presentation as Citation, Users, Info, Clock, Waypoi
 import type { Publication } from '../types/scholar';
 import { coAuthorsOf, inferMainAuthor } from '../utils/authorIdentity';
 import { computeCollaborationInsights } from '../utils/collaborationInsights';
+import { collaborationPublications } from '../utils/coAuthorCounts';
 import { extractLastName } from '../utils/names';
 
 interface Node extends SimulationNodeDatum {
@@ -238,6 +239,9 @@ export function CitationNetwork({ publications, authorName, fullScreen = false, 
     const mainAuthor = authorName?.trim() || inferMainAuthor(publications);
     if (!mainAuthor) return;
 
+    // Same publication set as the metric cards, so "shared papers" agree.
+    const netPubs = collaborationPublications(publications);
+
     // Process data - track years for temporal feature
     const nodes: Node[] = [];
     const links: Link[] = [];
@@ -250,20 +254,20 @@ export function CitationNetwork({ publications, authorName, fullScreen = false, 
     }>();
 
     // Main author node
-    const mainYears = publications.map(p => p.year).filter(y => y > 0);
+    const mainYears = netPubs.map(p => p.year).filter(y => y > 0);
     nodes.push({
       id: mainAuthor,
       name: mainAuthor,
       group: 1,
-      citations: publications.reduce((sum, pub) => sum + pub.citations, 0),
-      sharedPublications: publications.length,
-      sharedCitations: publications.reduce((sum, pub) => sum + pub.citations, 0),
+      citations: netPubs.reduce((sum, pub) => sum + pub.citations, 0),
+      sharedPublications: netPubs.length,
+      sharedCitations: netPubs.reduce((sum, pub) => sum + pub.citations, 0),
       firstYear: Math.min(...mainYears),
       lastYear: Math.max(...mainYears)
     });
 
     // Process co-authors
-    publications.forEach(pub => {
+    netPubs.forEach(pub => {
       const coAuthors = coAuthorsOf(pub.authors, mainAuthor);
 
       coAuthors.forEach(author => {
@@ -675,10 +679,10 @@ export function CitationNetwork({ publications, authorName, fullScreen = false, 
       fullScreen ? 'min-h-[600px]' : ''
     }`}>
       <div className="flex items-center justify-between mb-4">
-        <h3 className="text-lg font-semibold gradient-text flex items-center">
+        <h2 className="text-lg font-semibold gradient-text flex items-center">
           <Network className="h-5 w-5 mr-2 gradient-icon" />
           Co-author Network
-        </h3>
+        </h2>
         <div className="flex items-center space-x-4 flex-wrap">
           {/* Connection limit */}
           <div className="flex items-center space-x-2">
@@ -798,6 +802,8 @@ export function CitationNetwork({ publications, authorName, fullScreen = false, 
         <svg
           ref={svgRef}
           className="w-full h-full"
+          role="img"
+          aria-label={`Co-author network graph${authorName ? ` for ${authorName}` : ''}: nodes are co-authors, lines are shared publications`}
         />
       </div>
 

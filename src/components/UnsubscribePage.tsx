@@ -28,10 +28,11 @@ export function UnsubscribePage({ onBack }: UnsubscribePageProps) {
   return (
     <div className="min-h-[60vh] flex items-center justify-center p-6">
       <div className="max-w-sm w-full text-center">
+        <h1 className="sr-only">Email preferences</h1>
         {state === 'confirm' && (
           <>
-            <MailX className="h-10 w-10 text-[#2d7d7d] mx-auto mb-4" />
-            <h1 className="text-lg font-semibold text-gray-900 dark:text-gray-100 mb-2">Unsubscribe from emails?</h1>
+            <MailX className="h-10 w-10 text-[#2d7d7d] mx-auto mb-4" aria-hidden="true" />
+            <h2 className="text-lg font-semibold text-gray-900 dark:text-gray-100 mb-2">Unsubscribe from emails?</h2>
             <p className="text-sm text-gray-600 dark:text-gray-400 mb-6">
               This stops all ScholarFolio emails (metric updates and product news). You can opt
               back in anytime from the account menu.
@@ -61,7 +62,7 @@ export function UnsubscribePage({ onBack }: UnsubscribePageProps) {
         {state === 'done' && (
           <>
             <CheckCircle2 className="h-10 w-10 text-[#2d7d7d] mx-auto mb-4" />
-            <h1 className="text-lg font-semibold text-gray-900 dark:text-gray-100 mb-2">You're unsubscribed</h1>
+            <h2 className="text-lg font-semibold text-gray-900 dark:text-gray-100 mb-2">You're unsubscribed</h2>
             <p className="text-sm text-gray-600 dark:text-gray-400 mb-6">
               You won't receive any more emails from ScholarFolio. You can opt back in anytime
               from the account menu.
@@ -71,9 +72,9 @@ export function UnsubscribePage({ onBack }: UnsubscribePageProps) {
         {(state === 'invalid' || state === 'error') && (
           <>
             <MailX className="h-10 w-10 text-gray-400 mx-auto mb-4" />
-            <h1 className="text-lg font-semibold text-gray-900 dark:text-gray-100 mb-2">
+            <h2 className="text-lg font-semibold text-gray-900 dark:text-gray-100 mb-2">
               {state === 'invalid' ? 'Link not recognized' : 'Something went wrong'}
-            </h1>
+            </h2>
             <p className="text-sm text-gray-600 dark:text-gray-400 mb-6">
               {state === 'invalid'
                 ? 'This unsubscribe link is invalid or was already used. You can manage email preferences from the account menu after signing in.'

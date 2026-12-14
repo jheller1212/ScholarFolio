@@ -25,6 +25,27 @@ export function friendlyProfileError(code: string | null | undefined): FriendlyP
         title: "We couldn't load this profile",
         message: 'The profile came back empty. It may be private, removed, or temporarily unavailable on Google Scholar.',
       };
+    case 'NOT_FOUND':
+      return {
+        title: 'Profile not found',
+        message: "We couldn't find a Google Scholar profile with that ID. Check the URL, or search by name instead.",
+      };
+    case 'PRIVATE':
+      return {
+        title: 'This profile is private',
+        message: 'Google Scholar only shares public profiles. If it is yours, open Google Scholar, go to your profile, click the edit (pencil) icon next to your name and set it to "Public". Then retry here.',
+      };
+    case 'CAPTCHA':
+    case 'UPSTREAM_QUOTA':
+      return {
+        title: 'Google Scholar is rate-limiting us right now',
+        message: 'Cached profiles still work; try again in a few minutes. Or search by name to use open data from OpenAlex in the meantime.',
+      };
+    case 'TIMEOUT':
+      return {
+        title: 'The lookup took too long',
+        message: 'Google Scholar did not respond in time. Large profiles can take a while; retry in a moment and we will pick up where it left off.',
+      };
     default:
       return {
         title: "We couldn't load this profile right now",

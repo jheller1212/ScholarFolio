@@ -45,12 +45,18 @@ interface MetricsCardProps {
 }
 
 function useCountUp(target: number | string, duration = 600) {
-  const [display, setDisplay] = useState<string>('0');
+  // Start on the real value: a card that never scrolls into view (hidden tab,
+  // collapsed "All metrics", screen reader, crawler) must not read "0".
+  const [display, setDisplay] = useState<string>(String(target));
   const hasRun = useRef(false);
   const ref = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    if (hasRun.current) return;
+    // A value that arrives (or changes) after the first animation is shown as is.
+    if (hasRun.current) {
+      setDisplay(String(target));
+      return;
+    }
     const numericTarget = typeof target === 'string' ? parseFloat(target.replace(/,/g, '')) : target;
     // Non-numeric values, reduced-motion visitors and browsers without
     // IntersectionObserver (old in-app WebViews) get the final value at once.
@@ -299,10 +305,10 @@ export function MetricsCard({ title, value, subtitle, icon }: MetricsCardProps) 
           {getIcon()}
         </div>
         <div className="min-w-0 flex-1">
-          <p className="text-[11px] font-medium text-gray-400 dark:text-gray-500 leading-none">{title}</p>
+          <p className="text-xs font-medium text-gray-500 dark:text-gray-400 leading-none">{title}</p>
           <p className="text-[17px] font-bold text-gray-900 dark:text-gray-100 mt-1.5 truncate">{display}</p>
           {subtitle && (
-            <p className="text-[10px] text-gray-400 dark:text-gray-500 leading-tight mt-0.5 truncate">{subtitle}</p>
+            <p className="text-xs text-gray-500 dark:text-gray-400 leading-tight mt-0.5 truncate">{subtitle}</p>
           )}
         </div>
       </div>

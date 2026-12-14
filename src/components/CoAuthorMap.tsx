@@ -418,13 +418,13 @@ export function CoAuthorMap({ publications, authorName, authorAffiliation, prefe
   const isEmpty = !loading && geoData && geoData.coAuthors.length === 0 && !geoData.mainAuthor;
 
   return (
-    <div className="bg-white/80 backdrop-blur-xl rounded-xl border border-primary-start/10 p-6 hover:shadow-lg transition-all">
+    <div className="bg-white/80 dark:bg-slate-800/80 backdrop-blur-xl rounded-xl border border-primary-start/10 p-6 hover:shadow-lg transition-all">
       {/* Header */}
       <div className="flex items-center justify-between mb-4">
-        <h3 className="text-lg font-semibold gradient-text flex items-center">
+        <h2 className="text-lg font-semibold gradient-text flex items-center">
           <Globe className="h-5 w-5 mr-2 gradient-icon" />
           Co-Author World Map
-        </h3>
+        </h2>
       </div>
 
       {/* Region buttons */}
@@ -447,20 +447,20 @@ export function CoAuthorMap({ publications, authorName, authorAffiliation, prefe
       )}
 
       {/* Map area */}
-      <div ref={containerRef} className="relative w-full rounded-lg overflow-hidden bg-[#eaf4f4]/30 border border-gray-100">
+      <div ref={containerRef} className="relative w-full rounded-lg overflow-hidden bg-[#eaf4f4]/30 dark:bg-slate-900/40 border border-gray-100 dark:border-slate-700">
         {loading && (
           <div className="flex items-center justify-center h-64">
             <div className="flex flex-col items-center gap-3">
               <div className="w-8 h-8 border-2 border-[#2d7d7d] border-t-transparent rounded-full animate-spin" />
-              <p className="text-sm text-gray-500">Locating co-authors via OpenAlex...</p>
-              <p className="text-xs text-gray-400">This may take 10-15 seconds — we're looking up institutions for your top co-authors.</p>
+              <p className="text-sm text-gray-500 dark:text-gray-400">Locating co-authors via OpenAlex...</p>
+              <p className="text-xs text-gray-400 dark:text-gray-500">This may take 10-15 seconds — we're looking up institutions for your top co-authors.</p>
             </div>
           </div>
         )}
 
         {isEmpty && (
           <div className="flex items-center justify-center h-64">
-            <div className="flex flex-col items-center gap-3 text-gray-400">
+            <div className="flex flex-col items-center gap-3 text-gray-400 dark:text-gray-500">
               <MapPin className="h-10 w-10 opacity-40" />
               <p className="text-sm">No geographic data available for co-authors</p>
             </div>
@@ -469,12 +469,12 @@ export function CoAuthorMap({ publications, authorName, authorAffiliation, prefe
 
         {mapError && (
           <div className="flex items-center justify-center h-64">
-            <div className="flex flex-col items-center gap-3 text-gray-400">
+            <div className="flex flex-col items-center gap-3 text-gray-400 dark:text-gray-500">
               <Globe className="h-10 w-10 opacity-40" />
               <p className="text-sm">Failed to load world map data</p>
               <button
                 onClick={() => { setMapError(false); drawMap(); }}
-                className="text-xs text-[#2d7d7d] hover:text-[#1a5c5c] underline"
+                className="text-xs text-[#2d7d7d] dark:text-[#5bbdbd] hover:text-[#1a5c5c] underline"
               >
                 Retry
               </button>
@@ -484,27 +484,34 @@ export function CoAuthorMap({ publications, authorName, authorAffiliation, prefe
 
         {!loading && !isEmpty && !mapError && (
           <div className="relative">
-            <svg ref={svgRef} className="w-full block" style={{ touchAction: 'none' }} />
+            {/* pan-y keeps vertical page scrolling on touch; d3-zoom still handles pinch and drag. */}
+            <svg
+              ref={svgRef}
+              className="w-full block"
+              style={{ touchAction: 'pan-y' }}
+              role="img"
+              aria-label={`World map of ${authorName}'s co-author locations: ${totalMapped} co-authors in ${totalCountries} countries`}
+            />
 
             {/* Zoom controls */}
             <div className="absolute top-2 left-2 flex flex-col gap-1">
               <button
                 onClick={handleZoomIn}
-                className="w-7 h-7 flex items-center justify-center bg-white/90 hover:bg-white rounded shadow-sm border border-gray-200 text-gray-600 hover:text-gray-900 transition-colors"
+                className="w-7 h-7 flex items-center justify-center bg-white/90 dark:bg-slate-800/90 hover:bg-white dark:hover:bg-slate-700 rounded shadow-sm border border-gray-200 dark:border-slate-700 text-gray-600 dark:text-gray-300 hover:text-gray-900 dark:hover:text-gray-100 transition-colors"
                 title="Zoom in"
               >
                 <ZoomIn className="h-3.5 w-3.5" />
               </button>
               <button
                 onClick={handleZoomOut}
-                className="w-7 h-7 flex items-center justify-center bg-white/90 hover:bg-white rounded shadow-sm border border-gray-200 text-gray-600 hover:text-gray-900 transition-colors"
+                className="w-7 h-7 flex items-center justify-center bg-white/90 dark:bg-slate-800/90 hover:bg-white dark:hover:bg-slate-700 rounded shadow-sm border border-gray-200 dark:border-slate-700 text-gray-600 dark:text-gray-300 hover:text-gray-900 dark:hover:text-gray-100 transition-colors"
                 title="Zoom out"
               >
                 <ZoomOut className="h-3.5 w-3.5" />
               </button>
               <button
                 onClick={handleReset}
-                className="w-7 h-7 flex items-center justify-center bg-white/90 hover:bg-white rounded shadow-sm border border-gray-200 text-gray-600 hover:text-gray-900 transition-colors"
+                className="w-7 h-7 flex items-center justify-center bg-white/90 dark:bg-slate-800/90 hover:bg-white dark:hover:bg-slate-700 rounded shadow-sm border border-gray-200 dark:border-slate-700 text-gray-600 dark:text-gray-300 hover:text-gray-900 dark:hover:text-gray-100 transition-colors"
                 title="Reset view"
               >
                 <RotateCcw className="h-3.5 w-3.5" />
@@ -514,23 +521,23 @@ export function CoAuthorMap({ publications, authorName, authorAffiliation, prefe
             {/* Tooltip */}
             {tooltip.visible && tooltip.data && (
               <div
-                className="pointer-events-none absolute z-20 bg-white rounded-lg shadow-lg border border-gray-100 p-3 text-xs max-w-[200px]"
+                className="pointer-events-none absolute z-20 bg-white dark:bg-slate-800 rounded-lg shadow-lg border border-gray-100 dark:border-slate-700 p-3 text-xs max-w-[200px]"
                 style={{ left: tooltip.x, top: tooltip.y }}
               >
-                <p className="font-semibold text-gray-900 mb-1">{tooltip.data.name}</p>
-                <p className="text-gray-500 mb-1">{tooltip.data.institution}</p>
-                <p className="text-gray-400">{tooltip.data.countryCode}</p>
+                <p className="font-semibold text-gray-900 dark:text-gray-100 mb-1">{tooltip.data.name}</p>
+                <p className="text-gray-500 dark:text-gray-400 mb-1">{tooltip.data.institution}</p>
+                <p className="text-gray-400 dark:text-gray-500">{tooltip.data.countryCode}</p>
                 {tooltip.data.sharedPapers > 0 && (
-                  <div className="mt-2 pt-2 border-t border-gray-100 space-y-0.5">
-                    <p className="text-[#2d7d7d] font-medium">{tooltip.data.sharedPapers} shared {tooltip.data.sharedPapers === 1 ? 'paper' : 'papers'}</p>
-                    <p className="text-gray-400">{tooltip.data.sharedCitations.toLocaleString()} shared citations</p>
+                  <div className="mt-2 pt-2 border-t border-gray-100 dark:border-slate-700 space-y-0.5">
+                    <p className="text-[#2d7d7d] dark:text-[#5bbdbd] font-medium">{tooltip.data.sharedPapers} shared {tooltip.data.sharedPapers === 1 ? 'paper' : 'papers'}</p>
+                    <p className="text-gray-400 dark:text-gray-500">{tooltip.data.sharedCitations.toLocaleString()} shared citations</p>
                   </div>
                 )}
               </div>
             )}
 
             {/* Map legend — compact on mobile, full on desktop */}
-            <div className="absolute top-2 right-2 flex flex-col gap-1.5 text-xs text-gray-500 bg-white/80 backdrop-blur-sm rounded-lg p-2 shadow-sm border border-gray-100">
+            <div className="absolute top-2 right-2 flex flex-col gap-1.5 text-xs text-gray-500 dark:text-gray-400 bg-white/80 dark:bg-slate-800/80 backdrop-blur-sm rounded-lg p-2 shadow-sm border border-gray-100 dark:border-slate-700">
               <div className="flex items-center gap-1.5">
                 <div className="w-3 h-3 rounded-full bg-[#0d9488] border-2 border-white shadow-sm" />
                 <span>Main Author</span>
@@ -539,7 +546,7 @@ export function CoAuthorMap({ publications, authorName, authorAffiliation, prefe
                 <div className="w-3 h-3 rounded-full bg-[#2d7d7d] opacity-70 border border-white shadow-sm" />
                 <span>Co-author</span>
               </div>
-              <div className="hidden sm:block border-t border-gray-100 pt-1.5 mt-0.5 space-y-1">
+              <div className="hidden sm:block border-t border-gray-100 dark:border-slate-700 pt-1.5 mt-0.5 space-y-1">
                 <div className="flex items-center gap-1.5">
                   <div className="w-3 h-2 rounded-sm" style={{ backgroundColor: CONTINENT_FILLS['europe'] }} />
                   <span>Europe</span>
@@ -569,26 +576,26 @@ export function CoAuthorMap({ publications, authorName, authorAffiliation, prefe
       {/* Summary stats */}
       {!loading && !isEmpty && !mapError && (
         <div className="mt-4 grid grid-cols-3 gap-3">
-          <div className="bg-[#eaf4f4]/50 rounded-lg p-3 text-center">
+          <div className="bg-[#eaf4f4]/50 dark:bg-[#2d7d7d]/10 rounded-lg p-3 text-center">
             <div className="flex items-center justify-center mb-1">
-              <Flag className="h-4 w-4 text-[#2d7d7d]" />
+              <Flag className="h-4 w-4 text-[#2d7d7d] dark:text-[#5bbdbd]" />
             </div>
-            <p className="text-xl font-bold text-[#2d7d7d]">{totalCountries}</p>
-            <p className="text-xs text-gray-500">Countries</p>
+            <p className="text-xl font-bold text-[#2d7d7d] dark:text-[#5bbdbd]">{totalCountries}</p>
+            <p className="text-xs text-gray-500 dark:text-gray-400">Countries</p>
           </div>
-          <div className="bg-[#eaf4f4]/50 rounded-lg p-3 text-center">
+          <div className="bg-[#eaf4f4]/50 dark:bg-[#2d7d7d]/10 rounded-lg p-3 text-center">
             <div className="flex items-center justify-center mb-1">
-              <Users className="h-4 w-4 text-[#2d7d7d]" />
+              <Users className="h-4 w-4 text-[#2d7d7d] dark:text-[#5bbdbd]" />
             </div>
-            <p className="text-xl font-bold text-[#2d7d7d]">{totalMapped}</p>
-            <p className="text-xs text-gray-500">Co-authors mapped</p>
+            <p className="text-xl font-bold text-[#2d7d7d] dark:text-[#5bbdbd]">{totalMapped}</p>
+            <p className="text-xs text-gray-500 dark:text-gray-400">Co-authors mapped</p>
           </div>
-          <div className="bg-[#eaf4f4]/50 rounded-lg p-3 text-center">
+          <div className="bg-[#eaf4f4]/50 dark:bg-[#2d7d7d]/10 rounded-lg p-3 text-center">
             <div className="flex items-center justify-center mb-1">
-              <MapPin className="h-4 w-4 text-[#2d7d7d]" />
+              <MapPin className="h-4 w-4 text-[#2d7d7d] dark:text-[#5bbdbd]" />
             </div>
-            <p className="text-xl font-bold text-[#2d7d7d]">{topCountry ?? '—'}</p>
-            <p className="text-xs text-gray-500">Top country</p>
+            <p className="text-xl font-bold text-[#2d7d7d] dark:text-[#5bbdbd]">{topCountry ?? '—'}</p>
+            <p className="text-xs text-gray-500 dark:text-gray-400">Top country</p>
           </div>
         </div>
       )}
@@ -604,12 +611,12 @@ export function CoAuthorMap({ publications, authorName, authorAffiliation, prefe
       )}
 
       {/* Info box */}
-      <div className="mt-4 text-xs text-gray-500 bg-[#eaf4f4]/50 rounded-lg p-3">
+      <div className="mt-4 text-xs text-gray-500 dark:text-gray-400 bg-[#eaf4f4]/50 dark:bg-[#2d7d7d]/10 rounded-lg p-3">
         <div className="flex items-start space-x-2">
-          <Info className="h-4 w-4 text-[#2d7d7d] flex-shrink-0 mt-0.5" />
+          <Info className="h-4 w-4 text-[#2d7d7d] dark:text-[#5bbdbd] flex-shrink-0 mt-0.5" />
           <div>
-            <p className="font-medium text-[#1e293b] mb-1">World Map Guide</p>
-            <ul className="space-y-1 text-[#64748b]">
+            <p className="font-medium text-[#1e293b] dark:text-gray-100 mb-1">World Map Guide</p>
+            <ul className="space-y-1 text-[#64748b] dark:text-gray-400">
               <li>• Teal dot marks your location; darker dots are co-authors</li>
               <li>• Dot size scales with number of shared papers</li>
               <li>• Arcs show collaboration routes across the globe</li>

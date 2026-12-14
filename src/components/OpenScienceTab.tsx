@@ -19,7 +19,7 @@ function RepositoryBreakdown({ repositoryCounts }: { repositoryCounts: Record<st
 
   return (
     <div>
-      <h3 className="text-sm font-semibold text-gray-900 dark:text-gray-100 mb-3">Where Open Work Is Hosted</h3>
+      <h2 className="text-sm font-semibold text-gray-900 dark:text-gray-100 mb-3">Where Open Work Is Hosted</h2>
       <div className="bg-white dark:bg-slate-800 rounded-xl border border-gray-100 dark:border-slate-700 shadow-card p-6">
         <div className="space-y-2.5">
           {sorted.slice(0, 8).map(([name, count]) => (
@@ -71,7 +71,7 @@ function OaTrend({ publications, publicationOa }: { publications: Author['public
 
   return (
     <div>
-      <h3 className="text-sm font-semibold text-gray-900 dark:text-gray-100 mb-3">Open Access Over Time</h3>
+      <h2 className="text-sm font-semibold text-gray-900 dark:text-gray-100 mb-3">Open Access Over Time</h2>
       <div className="bg-white dark:bg-slate-800 rounded-xl border border-gray-100 dark:border-slate-700 shadow-card p-6">
         {/* Hover detail panel */}
         <div className="h-10 mb-3">
@@ -161,7 +161,7 @@ export function OpenScienceTab({ data, isOpenAlexProfile }: OpenScienceTabProps)
     <div className="space-y-6">
       {/* Summary metrics — using MetricsCard for consistency */}
       <div>
-        <h3 className="text-sm font-semibold text-gray-900 dark:text-gray-100 mb-3">Open Access Metrics</h3>
+        <h2 className="text-sm font-semibold text-gray-900 dark:text-gray-100 mb-3">Open Access Metrics</h2>
         <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3">
           <MetricsCard title="Open Access" value={`${oa.oaPercent}%`} subtitle={`${oa.oa} of ${oa.total} publications`} icon="oaPercent" />
           {oa.gold > 0 && <MetricsCard title="Gold OA" value={oa.gold} subtitle="Fully OA journals" icon="goldOa" />}
@@ -176,7 +176,7 @@ export function OpenScienceTab({ data, isOpenAlexProfile }: OpenScienceTabProps)
 
       {/* Visual breakdown bar */}
       <div>
-        <h3 className="text-sm font-semibold text-gray-900 dark:text-gray-100 mb-3">Access Breakdown</h3>
+        <h2 className="text-sm font-semibold text-gray-900 dark:text-gray-100 mb-3">Access Breakdown</h2>
         <div className="bg-white dark:bg-slate-800 rounded-xl border border-gray-100 dark:border-slate-700 shadow-card p-6">
           <div className="h-6 rounded-full overflow-hidden flex bg-gray-100">
             {oa.gold > 0 && (
@@ -256,7 +256,7 @@ export function OpenScienceTab({ data, isOpenAlexProfile }: OpenScienceTabProps)
       {/* ORCID */}
       {oa.orcid && (
         <div>
-          <h3 className="text-sm font-semibold text-gray-900 dark:text-gray-100 mb-3">ORCID</h3>
+          <h2 className="text-sm font-semibold text-gray-900 dark:text-gray-100 mb-3">ORCID</h2>
           <div className="bg-white dark:bg-slate-800 rounded-xl border border-gray-100 dark:border-slate-700 shadow-card p-4">
             <a
               href={`https://orcid.org/${oa.orcid}`}
