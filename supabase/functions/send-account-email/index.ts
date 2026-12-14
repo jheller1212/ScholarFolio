@@ -19,9 +19,21 @@ const supabase = createClient(Deno.env.get("SUPABASE_URL") ?? "", SERVICE_ROLE_K
 // leaked call path can't turn this into a general-purpose mailer.
 const ALLOWED_KINDS = new Set(["email_change"]);
 
+/** Constant-time string compare: `===` short-circuits on the first differing byte. */
+function timingSafeEqual(a: string, b: string): boolean {
+  const enc = new TextEncoder();
+  const ab = enc.encode(a), bb = enc.encode(b);
+  // Compare over the longer length so the time does not reveal where they diverge;
+  // a length mismatch still fails, via the final check.
+  const n = Math.max(ab.length, bb.length);
+  let diff = ab.length ^ bb.length;
+  for (let i = 0; i < n; i++) diff |= (ab[i] ?? 0) ^ (bb[i] ?? 0);
+  return diff === 0;
+}
+
 function isServiceRole(req: Request): boolean {
   const bearer = (req.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "");
-  return SERVICE_ROLE_KEY.length > 0 && bearer === SERVICE_ROLE_KEY;
+  return SERVICE_ROLE_KEY.length > 0 && timingSafeEqual(bearer, SERVICE_ROLE_KEY);
 }
 
 Deno.serve(async (req) => {

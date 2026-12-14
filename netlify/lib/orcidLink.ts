@@ -75,6 +75,41 @@ export function checkIntent(intent: StoredIntent, bindingCookie: string | null, 
   return { ok: true, userId: intent.user_id };
 }
 
+/**
+ * Plain ORCID sign-in (no account signed in yet). The SPA used to mint the
+ * OAuth state itself and only the browser checked it on return, so the server
+ * accepted any state: an attacker could complete the ORCID dance with their
+ * own authorization code and send the victim the callback URL, signing the
+ * victim's browser into the attacker's account (login CSRF). The state is now
+ * issued by orcid-signin-start, stored hashed with a short TTL, bound to an
+ * HttpOnly cookie, and consumed once by the callback before the token exchange.
+ */
+export const SIGNIN_STATE_TTL_MS = 10 * 60 * 1000;
+export const SIGNIN_COOKIE = 'sf_orcid_signin';
+
+export function signinCookie(value: string, maxAgeSeconds: number): string {
+  return `${SIGNIN_COOKIE}=${value}; Path=/api; Max-Age=${maxAgeSeconds}; HttpOnly; Secure; SameSite=Lax`;
+}
+
+export interface StoredSigninState {
+  binding_hash: string;
+  expires_at: string;
+}
+
+export type SigninStateCheck =
+  | { ok: true }
+  | { ok: false; reason: 'state_expired' | 'invalid_state' };
+
+/** Same binding rule as checkIntent: the state must come back in the browser that asked for it. */
+export function checkSigninState(row: StoredSigninState | null, bindingCookie: string | null, now: number): SigninStateCheck {
+  if (!row) return { ok: false, reason: 'invalid_state' };
+  if (!bindingCookie || !safeEqualHex(sha256(bindingCookie), row.binding_hash)) {
+    return { ok: false, reason: 'invalid_state' };
+  }
+  if (new Date(row.expires_at).getTime() <= now) return { ok: false, reason: 'state_expired' };
+  return { ok: true };
+}
+
 export interface AccountSummary {
   id: string;
   email: string | null;

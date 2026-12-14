@@ -2,8 +2,8 @@ import type { Handler, HandlerEvent } from '@netlify/functions';
 import { createClient } from '@supabase/supabase-js';
 import type { SupabaseClient, User } from '@supabase/supabase-js';
 import {
-  LINK_COOKIE, checkIntent, decideLink, linkCookie, looksLikeState, readCookie, sha256,
-  type AccountSummary, type StoredIntent,
+  LINK_COOKIE, SIGNIN_COOKIE, checkIntent, checkSigninState, decideLink, linkCookie, looksLikeState, readCookie,
+  sha256, signinCookie, type AccountSummary, type StoredIntent, type StoredSigninState,
 } from '../lib/orcidLink.ts';
 
 const ORCID_TOKEN_URL = 'https://orcid.org/oauth/token';
@@ -41,6 +41,8 @@ const redirect = (location: string, extra: Record<string, string> = {}) => ({
 
 /** Every response of a link attempt drops the binding cookie: intents are single use. */
 const clearLinkCookie = { 'Set-Cookie': linkCookie('', 0) };
+/** Likewise for a sign-in attempt. */
+const clearSigninCookie = { 'Set-Cookie': signinCookie('', 0) };
 
 async function listAllUsers(supabase: SupabaseClient): Promise<User[]> {
   // Paged so returning users are found beyond the first 1000
@@ -77,6 +79,20 @@ async function takeLinkIntent(supabase: SupabaseClient, state: string): Promise<
     .eq('state_hash', sha256(state))
     .select('user_id, binding_hash, expires_at');
   return (data?.[0] as StoredIntent | undefined) ?? null;
+}
+
+/**
+ * Consume the server-issued sign-in state, if any: deleted as it is read, so a
+ * replayed callback URL finds nothing.
+ */
+async function takeSigninState(supabase: SupabaseClient, state: string): Promise<StoredSigninState | null> {
+  if (!looksLikeState(state)) return null;
+  const { data } = await supabase
+    .from('orcid_signin_states')
+    .delete()
+    .eq('state_hash', sha256(state))
+    .select('binding_hash, expires_at');
+  return (data?.[0] as StoredSigninState | undefined) ?? null;
 }
 
 /**
@@ -180,6 +196,13 @@ const handler: Handler = async (event: HandlerEvent) => {
     const check = checkIntent(intent, readCookie(event.headers.cookie, LINK_COOKIE), Date.now());
     if (!check.ok) return redirect(`${SITE_URL}?orcid_error=${check.reason}`, clearLinkCookie);
     linkUserId = check.userId;
+  } else {
+    // Plain sign-in: the state must be one orcid-signin-start issued to THIS
+    // browser and still be live. Checked before the token exchange so an
+    // unknown state never even reaches ORCID (login CSRF, see orcidLink.ts).
+    const signin = await takeSigninState(supabase, state);
+    const check = checkSigninState(signin, readCookie(event.headers.cookie, SIGNIN_COOKIE), Date.now());
+    if (!check.ok) return redirect(`${SITE_URL}?orcid_error=${check.reason}`, clearSigninCookie);
   }
 
   // Exchange authorization code for access token + ORCID iD
@@ -292,16 +315,10 @@ const handler: Handler = async (event: HandlerEvent) => {
   });
 
   if (linkError || !linkData?.properties?.action_link) {
-    return {
-      statusCode: 302,
-      headers: { Location: `${SITE_URL}?orcid_error=session` },
-    };
+    return redirect(`${SITE_URL}?orcid_error=session`, clearSigninCookie);
   }
 
-  return {
-    statusCode: 302,
-    headers: { Location: linkData.properties.action_link },
-  };
+  return redirect(linkData.properties.action_link, clearSigninCookie);
 };
 
 export { handler };

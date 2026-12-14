@@ -20,13 +20,20 @@ jobs:
     env:
       REF: ${{ secrets.SUPABASE_PROJECT_REF }}
       CRON_SECRET: ${{ secrets.CRON_SECRET }}
+      # Inputs go through env, never interpolated into the script: a value with
+      # a quote or $( ) would otherwise run as shell.
+      FN: ${{ github.event.inputs.fn }}
+      PAYLOAD: ${{ github.event.inputs.payload }}
     steps:
       - name: Invoke
         run: |
+          case "$FN" in
+            *[!A-Za-z0-9_-]*|"") echo "Invalid function name"; exit 1;;
+          esac
           code=$(curl -s -o /tmp/out.json -w '%{http_code}' -X POST \
-            "https://$REF.supabase.co/functions/v1/${{ github.event.inputs.fn }}" \
+            "https://$REF.supabase.co/functions/v1/$FN" \
             -H "Authorization: Bearer $CRON_SECRET" \
             -H "Content-Type: application/json" \
-            --data '${{ github.event.inputs.payload }}')
+            --data "$PAYLOAD")
           echo "HTTP $code"; cat /tmp/out.json; echo
           test "$code" = "200"

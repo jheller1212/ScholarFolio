@@ -46,39 +46,31 @@ Deno.serve(async (req) => {
 
       console.log(`[Webhook] Adding ${credits} credits for user ${userId} (pack: ${packId})`);
 
-      // Idempotency check: skip if this session was already processed
-      const { data: existing } = await supabase
-        .from('credit_purchases')
-        .select('id')
-        .eq('stripe_session_id', session.id)
-        .maybeSingle();
+      // record_credit_purchase inserts the purchase row and adds the credits in
+      // ONE transaction (service-role only), so a paid session can never end up
+      // recorded but uncredited. It returns false when the session was already
+      // recorded (Stripe retried a delivery we had processed).
+      const { data: recorded, error: rpcError } = await supabase.rpc('record_credit_purchase', {
+        p_session_id: session.id,
+        p_user_id: userId,
+        p_pack: packId ?? 'unknown',
+        p_credits: credits,
+        p_amount_cents: session.amount_total || 0,
+      });
 
-      if (existing) {
+      if (rpcError) {
+        // Anything but "already recorded" must be a 500 so Stripe retries the
+        // delivery; swallowing it with a 200 lost paid credits for good.
+        console.error(`[Webhook] record_credit_purchase failed for session ${session.id}:`, rpcError.message);
+        return new Response('Purchase not recorded', { status: 500 });
+      }
+
+      if (recorded === false) {
         console.log(`[Webhook] Session ${session.id} already processed, skipping`);
         return new Response(JSON.stringify({ received: true, duplicate: true }), {
           headers: { 'Content-Type': 'application/json' },
         });
       }
-
-      // Record the purchase
-      const { error: insertError } = await supabase.from('credit_purchases').insert({
-        user_id: userId,
-        stripe_session_id: session.id,
-        pack: packId,
-        credits,
-        amount_cents: session.amount_total || 0,
-      });
-
-      if (insertError) {
-        // UNIQUE constraint violation = duplicate, safe to ignore
-        console.log(`[Webhook] Insert failed (likely duplicate): ${insertError.message}`);
-        return new Response(JSON.stringify({ received: true, duplicate: true }), {
-          headers: { 'Content-Type': 'application/json' },
-        });
-      }
-
-      // Atomically add credits (handles upsert internally)
-      await supabase.rpc('increment_credits', { p_user_id: userId, p_amount: credits });
 
       console.log(`[Webhook] Successfully added ${credits} credits for user ${userId}`);
     }
