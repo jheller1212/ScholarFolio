@@ -10,7 +10,7 @@ const { logError } = await import('../errorLogger');
 
 /** The row the logger would have written, or undefined if it wrote nothing. */
 function lastRow(): Record<string, unknown> | undefined {
-  return insert.mock.calls.at(-1)?.[0] as Record<string, unknown> | undefined;
+  return (insert.mock.calls as unknown[][]).at(-1)?.[0] as Record<string, unknown> | undefined;
 }
 
 describe('logError', () => {

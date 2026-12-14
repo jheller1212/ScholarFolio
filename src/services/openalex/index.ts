@@ -53,7 +53,6 @@ export class OpenAlexService {
       const hybrid = groups['hybrid'] || 0;
       const bronze = groups['bronze'] || 0;
       const closed = groups['closed'] || 0;
-      const oa = gold + green + hybrid + bronze;
 
       // ORCID is already fetched by shared author lookup
       const orcid = author.orcid;

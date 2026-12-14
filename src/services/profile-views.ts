@@ -12,8 +12,7 @@ export function trackProfileView(scholarId: string, authorName: string, affiliat
   supabase
     .from('profile_views')
     .insert({ scholar_id: scholarId, author_name: authorName, affiliation })
-    .then(() => {})
-    .catch(() => {});
+    .then(() => {}, () => {});
 }
 
 /** Fetch trending profiles using server-side aggregation */

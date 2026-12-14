@@ -267,7 +267,7 @@ function AppContent() {
             handleSearchRef.current(scholarUrl, true, true, nameFallback);
           }
         })
-        .catch((err: unknown) => logCaughtError(err, 'navigation', 'App', 'load-vanity-slug', { pathSlug }));
+        .then(undefined, (err: unknown) => logCaughtError(err, 'navigation', 'App', 'load-vanity-slug', { pathSlug }));
     }
   }, [initialUrlHandled]);
 
@@ -313,14 +313,6 @@ function AppContent() {
     }
   }, [refreshCredits]);
 
-  // Anonymous usage tracking via localStorage
-  const getAnonSearches = () => parseInt(localStorage.getItem('sf_searches') || '0');
-  const incrementAnonSearches = () => {
-    const count = getAnonSearches() + 1;
-    localStorage.setItem('sf_searches', String(count));
-    return count;
-  };
-  const ANON_FREE_LIMIT = ANON_FREE_LOOKUPS;
 
   /** Re-key S2 enrichment results to PublicationsList normalization and update state */
   const applyS2Data = (s2Result: Awaited<ReturnType<typeof enrichWithSemanticScholar>>, pubs: Array<{ title: string }>) => {
@@ -680,6 +672,17 @@ function AppContent() {
       )}
     </div>
   );
+}
+
+// Anonymous usage tracking via localStorage (module-level: no component state involved)
+const ANON_FREE_LIMIT = ANON_FREE_LOOKUPS;
+function getAnonSearches(): number {
+  try { return parseInt(localStorage.getItem('sf_searches') || '0', 10) || 0; } catch { return 0; }
+}
+function incrementAnonSearches(): number {
+  const count = getAnonSearches() + 1;
+  try { localStorage.setItem('sf_searches', String(count)); } catch { /* private mode: counting is best-effort */ }
+  return count;
 }
 
 function App() {

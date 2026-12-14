@@ -8,13 +8,13 @@
 export function foldNamePunctuation(name: string): string {
   return name
     // hyphen/dash family → ASCII hyphen
-    .replace(/[‐‑‒–—―−﹘﹣－]/g, '-')
+    .replace(/[\u2010\u2011\u2012\u2013\u2014\u2015\u2212\uFE58\uFE63\uFF0D]/g, '-')
     // apostrophe family → ASCII apostrophe (O’Brien vs O'Brien)
-    .replace(/[‘’‚‛ʼ′]/g, "'")
+    .replace(/[\u2018\u2019\u201A\u201B\u02BC\u2032]/g, "'")
     // soft hyphen and zero-width characters carry no meaning in a name
-    .replace(/[­​‌‍﻿]/g, '')
+    .replace(/\u00AD|\u200B|\u200C|\u200D|\uFEFF/g, '')
     // exotic spaces → plain space
-    .replace(/[    ]/g, ' ')
+    .replace(/[\u00A0\u1680\u2000-\u200A\u202F\u205F\u3000]/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
 }

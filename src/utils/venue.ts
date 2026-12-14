@@ -46,7 +46,7 @@ export function normalizeVenueName(name: string): string {
     .replace(/conference.*$/i, '')
     .trim()
     .replace(/\s+/g, ' ')
-    .replace(/[.,;:\-]/g, '')       // strip punctuation (folds "behavior." → "behavior")
+    .replace(/[.,;:-]/g, '')       // strip punctuation (folds "behavior." → "behavior")
     .replace(/&/g, 'and')
     .replace(/^the\s+/, '');
   return VENUE_ABBREVIATIONS[base] ?? base;

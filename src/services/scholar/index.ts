@@ -1,4 +1,4 @@
-import type { Author, Publication } from '../../types/scholar';
+import type { Author, Publication, JournalRanking } from '../../types/scholar';
 import { findJournalRanking } from '../../data/journalRankings';
 import { metricsCalculator } from '../metrics';
 import { ApiError, timeoutSignal } from '../../utils/api';
@@ -100,7 +100,7 @@ export const scholarService = {
       const validUserIdFormat = userId && userId.length >= 12;
       const isValid = isGoogleScholar && hasUserParam && validUserIdFormat;
       return { isValid, userId: isValid ? userId : null };
-    } catch (e) {
+    } catch {
       return { isValid: false, userId: null };
     }
   },
@@ -254,7 +254,13 @@ function dedupePublications(pubs: Publication[]): Publication[] {
   return kept.map(k => k.pub);
 }
 
-export function buildAuthorResult(data: any): Author {
+/** Shape of the profile payload returned by the scholar edge function (all fields optional). */
+export type RawAuthorPayload = Omit<Partial<Author>, 'metrics' | 'publications'> & {
+  publications?: Array<Publication & { journalRanking?: JournalRanking }>;
+  metrics?: { citationsPerYear?: Record<string, number>; citationGraphSource?: 'cited_by_graph' | 'scraped_chart' };
+};
+
+export function buildAuthorResult(data: RawAuthorPayload): Author {
   const cleanName = stripTitleSuffix(data.name || '');
 
   const publications = dedupePublications(

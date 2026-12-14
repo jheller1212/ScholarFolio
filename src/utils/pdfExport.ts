@@ -165,7 +165,7 @@ export function exportProfilePdf(data: Author, scholarId?: string, geoData?: { m
     doc.setFont('helvetica', 'normal');
     setColor(TEAL);
     const topicNames = data.topics.map(t =>
-      typeof t.name === 'object' ? (t.name as any).title : t.name
+      typeof t.name === 'object' ? (t.name as { title?: string }).title : t.name
     ).filter(Boolean);
     const topicLine = topicNames.join('  ·  ');
     const topicLines = doc.splitTextToSize(topicLine, CW);

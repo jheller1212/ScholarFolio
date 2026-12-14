@@ -33,11 +33,9 @@ export function SearchBar({ onSearch, isLoading = false, compact = false, error:
         clearInterval(progressRef.current);
         progressRef.current = null;
       }
-      if (progress > 0) {
-        setProgress(100);
-        const timeout = setTimeout(() => setProgress(0), 500);
-        return () => clearTimeout(timeout);
-      }
+      setProgress(prev => (prev > 0 ? 100 : prev));
+      const timeout = setTimeout(() => setProgress(0), 500);
+      return () => clearTimeout(timeout);
     }
     return () => {
       if (progressRef.current) {

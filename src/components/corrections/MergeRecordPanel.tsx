@@ -7,6 +7,7 @@ interface MergeRecordPanelProps {
 }
 
 /** Pull the A… id out of whatever the owner pasted (bare id, openalex.org URL, API URL). */
+// eslint-disable-next-line react-refresh/only-export-components -- pure helper tested alongside the panel
 export function parseOpenAlexAuthorId(input: string): string | null {
   const m = input.trim().match(/\b(A\d{6,})\b/i);
   return m ? m[1].toUpperCase() : null;

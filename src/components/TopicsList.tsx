@@ -14,11 +14,10 @@ export function TopicsList({ topics = [], compact = false }: TopicsListProps) {
       {topics.map((topic, index) => {
         // Extract the topic name, handling cases where it might be an object
         let topicName = '';
-        let paperCount = topic.paperCount;
 
         if (typeof topic.name === 'object' && topic.name !== null) {
           // If name is an object, use the title property if available
-          topicName = topic.name.title || 'Unknown Topic';
+          topicName = (topic.name as { title?: string }).title || 'Unknown Topic';
         } else {
           // Otherwise use the name directly if it's a primitive value
           topicName = String(topic.name || 'Unknown Topic');

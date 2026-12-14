@@ -58,13 +58,17 @@ function projectCurrentYear(
   return Math.round(ytdProjection * ytdWeight + trendProjection * (1 - ytdWeight));
 }
 
+interface BarShapeProps { x?: number; y?: number; width?: number; height?: number }
+interface ChartPoint { year: number; actual: number; projected: number; projectedTotal: number; isCurrentYear: boolean; yoyGrowth: number | null }
+interface LabelProps extends BarShapeProps { index?: number; data?: ChartPoint[] }
+
 // Solid bar for actual citations, hatched bar for projection
-const ActualBar = (props: any) => {
+const ActualBar = (props: BarShapeProps) => {
   const { x, y, width, height } = props;
   return <Rectangle x={x} y={y} width={width} height={height} fill="#2d7d7d" radius={[2, 2, 0, 0]} />;
 };
 
-const ProjectedBar = (props: any) => {
+const ProjectedBar = (props: BarShapeProps) => {
   const { x, y, width, height } = props;
   return (
     <g>
@@ -79,9 +83,9 @@ const ProjectedBar = (props: any) => {
 };
 
 /** Renders YoY growth % label above each bar, or forecast @ label for current year */
-const YoYLabel = (props: any) => {
-  const { x, y, width, index } = props;
-  const data = props.data?.[index];
+const YoYLabel = (props: LabelProps) => {
+  const { x = 0, y = 0, width = 0, index } = props;
+  const data = index == null ? undefined : props.data?.[index];
   if (!data) return null;
 
   // Current year: show both YoY % and forecast
@@ -117,13 +121,15 @@ const YoYLabel = (props: any) => {
 
 const tooltipStyle = "bg-white/95 dark:bg-slate-800/95 backdrop-blur-sm shadow-lg border border-gray-100 dark:border-slate-700 rounded-lg p-3 text-xs";
 
-export function CitationsChart({ citationsPerYear, citationGraphSource, publications = [] }: CitationsChartProps) {
+export function CitationsChart({ citationsPerYear, publications = [] }: CitationsChartProps) {
   const [timeRange, setTimeRange] = useState<TimeRange>('all');
 
   // All hooks must be called unconditionally (Rules of Hooks).
   // The empty-data guard is handled in the JSX return below.
-  const safeData = citationsPerYear && Object.keys(citationsPerYear).length > 0
-    ? citationsPerYear : {};
+  const safeData = useMemo(
+    () => (citationsPerYear && Object.keys(citationsPerYear).length > 0 ? citationsPerYear : {}),
+    [citationsPerYear]
+  );
   const hasData = Object.keys(safeData).length > 0;
 
   // --- Main bar chart data ---

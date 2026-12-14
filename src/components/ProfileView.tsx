@@ -98,7 +98,7 @@ export function ProfileView({
       if (!cancelled) setPrefetchedGeo(result);
     }).catch(() => {});
     return () => { cancelled = true; };
-  }, [data?.name, data?.affiliation, data?.publications]);
+  }, [data]);
 
   // Extract scholar ID from URL params or profileUrl.
   // OpenAlex fallback profiles use an "openalex:<id>" token, not a Scholar id —
@@ -166,7 +166,7 @@ export function ProfileView({
     document.title = title;
 
     const setMeta = (attr: string, key: string, value: string) => {
-      let el = document.querySelector(`meta[${attr}="${key}"]`) as HTMLMetaElement | null;
+      const el = document.querySelector(`meta[${attr}="${key}"]`) as HTMLMetaElement | null;
       if (el) {
         el.setAttribute('content', value);
       }

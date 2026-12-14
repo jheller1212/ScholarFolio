@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ArrowUpDown, BookOpen, Presentation as Citation, Calendar, Award, Star, TrendingUp, Unlock, Lock } from 'lucide-react';
+import { ArrowUpDown, BookOpen, Calendar, Award, Star, TrendingUp, Unlock, Lock } from 'lucide-react';
 import type { Publication, JournalRanking, OpenAccessStats, OaStatus, S2PublicationData } from '../types/scholar';
 
 const OA_COLORS: Record<OaStatus, { bg: string; text: string; label: string; tooltip: string }> = {

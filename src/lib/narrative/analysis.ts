@@ -41,8 +41,8 @@ export function getTopVenues(publications: Author['publications'], limit: number
       // but preserve commas that are part of journal names
       const baseName = venue
         .replace(/,\s*(?:vol\.?|no\.?|pp\.?|issue|pages?|supplement)\s.*/i, '')
-        .replace(/\s+\d+\s*\([\d()–\-]+\)[\s,.\d–\-]*$/, '')
-        .replace(/,\s*\d[\d()–\-\s]*$/, '')
+        .replace(/\s+\d+\s*\([\d()–-]+\)[\s,.\d–-]*$/, '')
+        .replace(/,\s*\d[\d()–\s-]*$/, '')
         .replace(/\s+\d+\s*,.*$/, '')
         .replace(/\s+\d+\s*$/, '')
         // Collapse internal whitespace and strip trailing punctuation so

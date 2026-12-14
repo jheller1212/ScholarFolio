@@ -52,7 +52,7 @@ export function AboutPage({ onBack, socialLinks, authControls, onNavigateInstitu
           setReport(data as TransparencyReport);
         }
       })
-      .catch(() => { if (!cancelled) setReportFailed(true); });
+      .then(undefined, () => { if (!cancelled) setReportFailed(true); });
     return () => { cancelled = true; };
   }, []);
 
