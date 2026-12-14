@@ -80,7 +80,7 @@ export function LandingPage({ onSearch, loading, error, onNavigate, authControls
     <main className="flex-1 mesh-bg">
       {/* Navbar */}
       <nav className="border-b border-gray-200/60 dark:border-slate-700/60 bg-white/60 dark:bg-slate-900/60 backdrop-blur-lg sticky top-0 z-10">
-        <div className="max-w-6xl mx-auto px-6 h-14 flex items-center justify-between">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-2">
           <div className="flex items-center gap-3">
             {/* Build time lives in a hover title (not invisible text) so deploys can
                 still be checked without screen readers announcing a timestamp. */}
@@ -104,7 +104,7 @@ export function LandingPage({ onSearch, loading, error, onNavigate, authControls
               About
             </button>
             <a
-              href="https://github.com/JonasHeller1212/ResearchFolio"
+              href="https://github.com/jheller1212/ScholarFolio"
               target="_blank"
               rel="noopener noreferrer"
               className="nav-link text-xs font-medium text-gray-500 dark:text-gray-400 hover:text-gray-900 dark:hover:text-gray-100 transition-colors inline-flex items-center gap-1"
@@ -119,8 +119,7 @@ export function LandingPage({ onSearch, loading, error, onNavigate, authControls
               </>
             )}
           </div>
-          <div className="sm:hidden flex items-center gap-2">
-            <ThemeToggle />
+          <div className="sm:hidden flex items-center gap-1 min-w-0">
             {authControls}
             <button
               onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
@@ -148,13 +147,16 @@ export function LandingPage({ onSearch, loading, error, onNavigate, authControls
                 About
               </button>
               <a
-                href="https://github.com/JonasHeller1212/ResearchFolio"
+                href="https://github.com/jheller1212/ScholarFolio"
                 target="_blank"
                 rel="noopener noreferrer"
                 className="block text-sm text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-gray-100"
               >
                 GitHub
               </a>
+              <div className="pt-1">
+                <ThemeToggle />
+              </div>
             </div>
           </div>
         )}

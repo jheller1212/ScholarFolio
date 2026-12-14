@@ -2,7 +2,8 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { UnwrappedStory } from '../UnwrappedStory';
 import { exampleReview } from '../../../lib/yearInReview/slides';
-import { STORY_SLIDE_MS } from '../../../lib/yearInReview/video';
+import { storySlideMs } from '../../../lib/yearInReview/video';
+import { buildStorySlides } from '../../../lib/yearInReview/slides';
 
 vi.mock('../../../lib/analytics', () => ({ trackEvent: vi.fn() }));
 vi.mock('../../../lib/yearInReview/export', async importOriginal => ({
@@ -11,6 +12,7 @@ vi.mock('../../../lib/yearInReview/export', async importOriginal => ({
 }));
 
 const review = exampleReview(2026);
+const STORY_SLIDE_MS = storySlideMs(buildStorySlides(review).length);
 
 function renderStory(props: Partial<Parameters<typeof UnwrappedStory>[0]> = {}) {
   const onClose = vi.fn();
@@ -69,12 +71,29 @@ describe('UnwrappedStory', () => {
     renderStory();
     for (let i = 0; i < 10; i++) act(() => { vi.advanceTimersByTime(STORY_SLIDE_MS); });
     expect(currentSlide()).toBe('summary');
+    expect(screen.getByRole('heading', { name: 'That was your 2026.' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Download image/ })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Post on LinkedIn' })).toBeInTheDocument();
+    // Desktop (no share sheet): the primary button opens the platform picker.
+    fireEvent.click(screen.getByRole('button', { name: /Share your year/ }));
+    expect(screen.getByRole('radiogroup', { name: 'Caption tone' })).toBeInTheDocument();
+    expect(screen.getByText(/Tag your co-authors/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Replay/ })).toBeInTheDocument();
     expect(screen.getByRole('radiogroup', { name: 'Card theme' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /Replay/ }));
     expect(currentSlide()).toBe('intro');
+  });
+
+  it('offers "Unwrap your own year" to visitors and lets the owner hide slides', () => {
+    const onUnwrapOwn = vi.fn();
+    const onHiddenChange = vi.fn();
+    renderStory({ isOwner: false, onUnwrapOwn, onHiddenChange, hidden: ['citations'] });
+    for (let i = 0; i < 10; i++) act(() => { vi.advanceTimersByTime(4000); });
+    expect(currentSlide()).toBe('summary');
+    expect(screen.getByText('Slide 7 of 7')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Unwrap your own year/ }));
+    expect(onUnwrapOwn).toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Career papers' }));
+    expect(onHiddenChange).toHaveBeenCalledWith(['citations', 'total']);
   });
 
   it('pauses auto-advance with the pause button', () => {

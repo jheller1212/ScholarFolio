@@ -2,7 +2,7 @@ import type { CSSProperties, ReactNode } from 'react';
 import { useCountUp } from '../../hooks/useCountUp';
 import { fmt, type StorySlide } from '../../lib/yearInReview/slides';
 import { bigNumberCqw, slideCopy, STAGE, STORY_STEP_MS, valueText, type SlideCopy } from '../../lib/yearInReview/storyCopy';
-import { blockLayoutFor, stickerFor, stickerPath } from '../../lib/yearInReview/stickers';
+import { blockLayoutFor, stickerFor, stickerPath, SUMMARY_STICKER } from '../../lib/yearInReview/stickers';
 import type { StorySkin } from '../../lib/yearInReview/storyTheme';
 
 /**
@@ -137,9 +137,10 @@ export function StorySlideView({ slide, skin, animate, today }: StorySlideViewPr
 }
 
 /** Background, the slide's colour block and its sticker. */
-export function StoryBackdrop({ skin, animate, slideIndex }: { skin: StorySkin; animate: boolean; slideIndex: number }) {
+export function StoryBackdrop({ skin, animate, slideIndex, summary = false }: { skin: StorySkin; animate: boolean; slideIndex: number; summary?: boolean }) {
   const layout = blockLayoutFor(slideIndex);
-  const sticker = stickerFor(slideIndex);
+  // The summary has a headline and a card up top; keep its sticker out of the way.
+  const sticker = summary ? SUMMARY_STICKER : stickerFor(slideIndex);
   const path = stickerPath(sticker.kind);
   const blockAnim = animate ? 'story-block' : '';
   return (
@@ -147,7 +148,7 @@ export function StoryBackdrop({ skin, animate, slideIndex }: { skin: StorySkin; 
       {layout === 'circle-top' && <div className={`absolute -right-[26cqw] -top-[30cqw] h-[92cqw] w-[92cqw] origin-top-right rounded-full bg-[var(--s-block)] ${blockAnim}`} />}
       {layout === 'circle-bottom' && <div className={`absolute -bottom-[22cqw] -right-[24cqw] h-[80cqw] w-[80cqw] origin-bottom-right rounded-full bg-[var(--s-block)] ${blockAnim}`} />}
       {layout === 'band-bottom' && (
-        <div className="absolute -left-[20%] bottom-[7%] h-[26cqw] w-[150%] -rotate-[10deg]">
+        <div className="absolute -bottom-[4%] -left-[20%] h-[26cqw] w-[150%] -rotate-[10deg]">
           <div className={`h-full w-full origin-right bg-[var(--s-block)] ${blockAnim}`} />
         </div>
       )}

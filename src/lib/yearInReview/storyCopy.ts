@@ -1,3 +1,4 @@
+import type { Milestone } from './compute';
 import { firstName, fmt, plural, type StorySlide } from './slides';
 
 /**
@@ -43,6 +44,12 @@ export interface SlideCopy {
 /** Entrance timing, in 70 ms steps; shared by the story and the video. */
 export const STORY_STEP_MS = 70;
 export const STAGE = { pre: 0, title: 3, number: 5, post: 10, sub: 15, note: 17, extra: 18 } as const;
+
+const MILESTONE_COPY: Record<Milestone, { post: string; sub: string }> = {
+  'first-paper': { post: 'Your first paper.', sub: 'Everyone starts somewhere. You started here.' },
+  'first-solo': { post: 'Your first solo paper.', sub: 'Just you, the data and Reviewer 2.' },
+  'first-citations': { post: 'Your first citations.', sub: 'Someone read it. Then cited it.' },
+};
 
 export const SUMMARY_COPY = {
   title: (year: number) => `That was your ${year}.`,
@@ -108,6 +115,20 @@ export function slideCopy(slide: Exclude<StorySlide, { id: 'summary' }>, today: 
         post: 'in research is ready.',
         sub,
         sentence: `${slide.name}, your ${slide.year} in research is ready. ${sub}`,
+      };
+    }
+    case 'milestone': {
+      const what = MILESTONE_COPY[slide.kind];
+      return {
+        kicker: `Milestone · ${slide.year}`,
+        pre: 'New badge:',
+        value: 1,
+        valueText: '1st',
+        countUp: false,
+        valueSize: 'huge',
+        post: what.post,
+        sub: what.sub,
+        sentence: `New badge: ${what.post} ${what.sub}`,
       };
     }
     case 'published': {
@@ -233,10 +254,10 @@ export function valueText(c: SlideCopy, shown: number = c.value ?? 0): string {
  * digit fills about 40% of a phone screen's height.
  */
 export function bigNumberCqw(text: string, size: SlideCopy['valueSize'] = 'huge'): number {
-  const available = size === 'huge' ? 84 : 52;
+  const available = size === 'huge' ? 78 : 50;
   const cap = size === 'huge' ? 92 : 30;
   let em = 0;
-  for (const ch of text) em += /[,.]/.test(ch) ? 0.27 : 0.6;
+  for (const ch of text) em += /[,.]/.test(ch) ? 0.3 : 0.64; // DM Sans bold digits, measured with headroom
   em -= 0.055 * text.length; // tight tracking
   return Math.round(Math.min(cap, available / Math.max(em, 0.1)) * 10) / 10;
 }

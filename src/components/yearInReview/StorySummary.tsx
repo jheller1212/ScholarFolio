@@ -1,25 +1,36 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Download, Film, Loader2, RotateCcw, Share2, X as XIcon } from 'lucide-react';
-import { buildCaption, type YearInReview } from '../../lib/yearInReview/compute';
+import { Check, Copy, Download, Film, Loader2, RotateCcw, Search, Send, Share2, SlidersHorizontal, X as XIcon } from 'lucide-react';
+import { buildCaption, CAPTION_TONES, type CaptionTone, type YearInReview } from '../../lib/yearInReview/compute';
 import { renderYearCardSvg, type CardTheme } from '../../lib/yearInReview/card';
 import { cardFileName, downloadBlob, embeddedFontCss, renderYearCardPng } from '../../lib/yearInReview/export';
 import { shareYearInReview, type SharePlatform } from '../../lib/yearInReview/share';
 import { yearInReviewLink } from '../../lib/yearInReview/links';
+import { HIDEABLE_SLIDES, serializeHidden, type StorySlide, type StorySlideId } from '../../lib/yearInReview/slides';
+import { SUMMARY_COPY } from '../../lib/yearInReview/storyCopy';
+import { suggestedTheme } from '../../lib/yearInReview/storyTheme';
 import { buildTimeline, canRecordVideo, recordStoryVideo, RecordingCancelled, videoFileName } from '../../lib/yearInReview/video';
 import { trackEvent } from '../../lib/analytics';
 import { ThemePicker } from './ThemePicker';
-import type { StorySlide } from '../../lib/yearInReview/slides';
 
 interface StorySummaryProps {
+  /** The review as shown (hidden slides already masked out). */
   review: YearInReview;
+  /** Slides in the story (hidden ones removed); drives the video. */
   slides: StorySlide[];
+  /** Every slide the data allows, for "Edit what's shown". */
+  allSlides: StorySlide[];
+  hidden: StorySlideId[];
+  onHiddenChange?: (hidden: StorySlideId[]) => void;
   theme: CardTheme;
   onThemeChange: (t: CardTheme) => void;
   profileUrl: string;
   urlLabel: string;
   sourceLabel: string;
   onReplay: () => void;
-  /** Lets the player stop auto-advance and ignore taps while recording. */
+  /** True for the profile's owner; false: a known visitor; null: unknown. */
+  isOwner: boolean | null;
+  onUnwrapOwn?: () => void;
+  /** Lets the player stop auto-advance and ignore keys while recording. */
   onBusyChange?: (busy: boolean) => void;
 }
 
@@ -32,16 +43,23 @@ const PLATFORMS: Array<{ id: SharePlatform; label: string }> = [
 
 type Busy = null | 'image' | 'video' | SharePlatform | 'native';
 
-/** The closing slide: the static card plus every way to share it. */
-export function StorySummary({ review, slides, theme, onThemeChange, profileUrl, urlLabel, sourceLabel, onReplay, onBusyChange }: StorySummaryProps) {
+/** The closing slide: share first, then downloads, then the fine print. */
+export function StorySummary(props: StorySummaryProps) {
+  const { review, slides, allSlides, hidden, onHiddenChange, theme, onThemeChange, profileUrl, urlLabel, sourceLabel, onReplay, isOwner, onUnwrapOwn, onBusyChange } = props;
   const [fontCss, setFontCss] = useState('');
   const [busy, setBusy] = useState<Busy>(null);
   const [progress, setProgress] = useState(0);
   const [note, setNote] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [panelOpen, setPanelOpen] = useState(false);
+  const [platform, setPlatform] = useState<SharePlatform>('linkedin');
+  const [tone, setTone] = useState<CaptionTone>('grateful');
+  const [copied, setCopied] = useState<'caption' | 'names' | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const canVideo = useMemo(() => canRecordVideo(), []);
   const canNativeShare = typeof navigator !== 'undefined' && 'share' in navigator && 'canShare' in navigator;
+  const hideParam = serializeHidden(hidden);
+  const knownVisitor = isOwner === false;
 
   useEffect(() => {
     let cancelled = false;
@@ -56,22 +74,23 @@ export function StorySummary({ review, slides, theme, onThemeChange, profileUrl,
     return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
   }, [review, sourceLabel, urlLabel, theme, fontCss]);
 
+  const linkFor = (source: SharePlatform | 'generic') => yearInReviewLink(profileUrl, review.year, source, theme, hideParam || undefined);
+  const captionFor = (p: SharePlatform | 'generic') => buildCaption(review, { profileUrl: linkFor(p), platform: p, tone });
+  const caption = captionFor(platform);
   const makePng = () => renderYearCardPng(review, { format: 'story', sourceLabel, urlLabel, theme });
   const fileName = cardFileName(review, 'story');
+  const coAuthors = review.newCoAuthors;
 
-  const share = async (platform: SharePlatform | 'native') => {
-    setBusy(platform);
+  const share = async (target: SharePlatform | 'native') => {
+    setBusy(target);
     setError(null);
     setNote(null);
     try {
-      const source = platform === 'native' ? 'generic' : platform;
-      const url = yearInReviewLink(profileUrl, review.year, source, theme);
-      const caption = buildCaption(review, { profileUrl: url, platform: source });
-      const res = await shareYearInReview({ platform, caption, url, png: makePng, fileName });
-      trackEvent('year_in_review_share', { year: review.year, format: 'story', channel: platform, surface: 'story', theme });
-      if (res.method === 'native' && res.imageDownloaded) {
-        setNote('Sharing is not available here, so the image was downloaded.');
-      } else if (res.method === 'composer') {
+      const source = target === 'native' ? 'generic' : target;
+      const res = await shareYearInReview({ platform: target, caption: captionFor(source), url: linkFor(source), png: makePng, fileName });
+      trackEvent('year_in_review_share', { year: review.year, format: 'story', channel: target, surface: 'story', theme, tone });
+      if (res.method === 'native' && res.imageDownloaded) setNote('No share sheet here, so the image was downloaded.');
+      else if (res.method === 'composer') {
         setNote(res.imageCopied
           ? 'Image copied. Paste it into your post.'
           : res.imageDownloaded
@@ -82,6 +101,27 @@ export function StorySummary({ review, slides, theme, onThemeChange, profileUrl,
       setError(e instanceof Error ? e.message : 'Could not share.');
     } finally {
       setBusy(null);
+    }
+  };
+
+  const pickPlatform = (p: SharePlatform) => {
+    setPlatform(p);
+    const t = suggestedTheme(p);
+    if (t && t !== theme) onThemeChange(t);
+  };
+
+  const primaryShare = () => {
+    if (canNativeShare) share('native');
+    else setPanelOpen(o => !o);
+  };
+
+  const copyText = async (text: string, what: 'caption' | 'names') => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(what);
+      setTimeout(() => setCopied(c => (c === what ? null : c)), 2000);
+    } catch {
+      setError('Could not copy automatically. Select the text and copy it.');
     }
   };
 
@@ -121,67 +161,107 @@ export function StorySummary({ review, slides, theme, onThemeChange, profileUrl,
     }
   };
 
-  const btn = 'inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg px-3 py-2 text-sm font-medium transition-colors disabled:opacity-60';
-  const solid = `${btn} bg-[var(--s-accent)] text-[color:var(--s-bg1)] hover:opacity-90`;
-  const ghost = `${btn} border border-[color:var(--s-muted)] bg-[var(--s-bg1)] text-[color:var(--s-text)] hover:bg-[var(--s-bg2)]`;
+  const toggleHidden = (id: StorySlideId) => {
+    onHiddenChange?.(hidden.includes(id) ? hidden.filter(h => h !== id) : [...hidden, id]);
+  };
+
   const disabled = busy !== null;
+  const btn = 'inline-flex items-center justify-center gap-2 rounded-xl font-semibold transition-transform disabled:opacity-60';
+  const hero = `${btn} min-h-[56px] w-full px-4 text-lg bg-[var(--s-text)] text-[color:var(--s-bg1)] shadow-xl hover:scale-[1.02] active:scale-[0.99]`;
+  const heroAlt = `${btn} min-h-[52px] w-full px-4 text-base bg-[var(--s-accent)] text-[color:var(--s-bg1)] shadow-lg hover:scale-[1.02]`;
+  const ghost = `${btn} min-h-[44px] px-3 text-sm border border-[color:var(--s-muted)] bg-[var(--s-bg1)] text-[color:var(--s-text)] hover:bg-[var(--s-bg2)]`;
+  const chip = (on: boolean) => `min-h-[40px] rounded-full border px-3 text-xs font-semibold ${on ? 'border-[color:var(--s-text)] bg-[var(--s-text)] text-[color:var(--s-bg1)]' : 'border-[color:var(--s-muted)] bg-[var(--s-bg1)] text-[color:var(--s-text)]'}`;
+  const durationS = Math.round(buildTimeline(slides).totalMs / 1000);
+
+  const unwrapButton = onUnwrapOwn && (
+    <button type="button" onClick={onUnwrapOwn} disabled={disabled} className={knownVisitor ? hero : heroAlt}>
+      <Search className="h-5 w-5" aria-hidden="true" />
+      {SUMMARY_COPY.visitorCta}
+    </button>
+  );
 
   return (
-    <div className="absolute inset-0 overflow-y-auto px-[6cqw] pb-6 pt-[22cqw]">
-      <h2 className="sr-only">Your {review.year} in review</h2>
+    <div className="absolute inset-0 overflow-y-auto px-[6cqw] pb-8 pt-[max(72px,24cqw)]">
+      <h2 className="story-in text-[8cqw] font-bold leading-tight tracking-[-0.02em]">{SUMMARY_COPY.title(review.year)}</h2>
       <img
         src={cardSrc}
         width={1080}
         height={1920}
         alt={`${review.name}'s ${review.year} in review card`}
-        className="story-in mx-auto block w-[46cqw] max-w-[260px] rounded-xl shadow-2xl ring-1 ring-black/10"
+        className="story-pop mx-auto mt-3 block w-[40cqw] max-w-[200px] rounded-xl shadow-2xl ring-1 ring-black/10"
       />
-      <a href={yearInReviewLink(profileUrl, review.year, 'generic', theme)} className="mt-3 block truncate text-center text-sm font-semibold text-[color:var(--s-accent)] underline-offset-2 hover:underline">
+      <a href={linkFor('generic')} className="mx-auto mt-2 block w-fit max-w-full truncate rounded-full bg-[var(--s-bg1)] px-3 py-1 text-center text-sm font-semibold text-[color:var(--s-accent)] underline-offset-2 hover:underline">
         {urlLabel}
       </a>
 
-      <ThemePicker value={theme} onChange={onThemeChange} tone={theme === 'light' || theme === 'sport' ? 'page' : 'onDark'} className="mx-auto mt-4 max-w-sm" />
-
       <div className="mx-auto mt-4 max-w-sm space-y-2">
+        {knownVisitor && unwrapButton}
+        <button type="button" onClick={primaryShare} disabled={disabled} aria-expanded={canNativeShare ? undefined : panelOpen} className={knownVisitor ? heroAlt : hero}>
+          {busy === 'native' ? <Loader2 className="h-5 w-5 animate-spin" aria-hidden="true" /> : <Share2 className="h-5 w-5" aria-hidden="true" />}
+          {SUMMARY_COPY.cta}
+        </button>
         {canNativeShare && (
-          <button type="button" onClick={() => share('native')} disabled={disabled} className={`${solid} w-full`}>
-            {busy === 'native' ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Share2 className="h-4 w-4" aria-hidden="true" />}
-            Share
+          <button type="button" onClick={() => setPanelOpen(o => !o)} aria-expanded={panelOpen} className="w-full min-h-[40px] text-center text-xs font-semibold underline underline-offset-2">
+            Pick a platform and caption
           </button>
         )}
-        <div className="grid grid-cols-4 gap-2" role="group" aria-label="Post on">
-          {PLATFORMS.map(p => (
-            <button key={p.id} type="button" onClick={() => share(p.id)} disabled={disabled} aria-label={`Post on ${p.label}`} className={`${ghost} px-1 text-xs`}>
-              {busy === p.id ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : p.label}
-            </button>
-          ))}
-        </div>
-        <div className="grid grid-cols-2 gap-2">
-          <button type="button" onClick={downloadImage} disabled={disabled} className={canNativeShare ? ghost : solid}>
-            {busy === 'image' ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Download className="h-4 w-4" aria-hidden="true" />}
-            Download image
-          </button>
-          {canVideo ? (
-            <button type="button" onClick={downloadVideo} disabled={disabled} className={ghost}>
+
+        {panelOpen && (
+          <div className="story-in space-y-3 rounded-xl bg-black/20 p-3 text-[color:var(--s-text)] backdrop-blur-sm">
+            <div role="radiogroup" aria-label="Platform" className="flex flex-wrap gap-1.5">
+              {PLATFORMS.map(p => (
+                <button key={p.id} type="button" role="radio" aria-checked={platform === p.id} onClick={() => pickPlatform(p.id)} className={chip(platform === p.id)}>{p.label}</button>
+              ))}
+            </div>
+            <div role="radiogroup" aria-label="Caption tone" className="flex flex-wrap gap-1.5">
+              {CAPTION_TONES.map(t => (
+                <button key={t.id} type="button" role="radio" aria-checked={tone === t.id} title={t.hint} onClick={() => setTone(t.id)} className={chip(tone === t.id)}>{t.label}</button>
+              ))}
+            </div>
+            <label className="block">
+              <span className="sr-only">Caption</span>
+              <textarea readOnly value={caption} rows={5} className="w-full rounded-lg border border-[color:var(--s-muted)] bg-[var(--s-bg1)] p-2 text-xs leading-snug text-[color:var(--s-text)]" />
+            </label>
+            <div className="grid grid-cols-2 gap-2">
+              <button type="button" onClick={() => copyText(caption, 'caption')} className={ghost}>
+                {copied === 'caption' ? <Check className="h-4 w-4" aria-hidden="true" /> : <Copy className="h-4 w-4" aria-hidden="true" />}
+                {copied === 'caption' ? 'Copied' : 'Copy caption'}
+              </button>
+              <button type="button" onClick={() => share(platform)} disabled={disabled} className={`${btn} min-h-[44px] px-3 text-sm bg-[var(--s-text)] text-[color:var(--s-bg1)]`}>
+                {busy === platform ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Send className="h-4 w-4" aria-hidden="true" />}
+                Post on {PLATFORMS.find(p => p.id === platform)?.label}
+              </button>
+            </div>
+            {coAuthors.length > 0 && (
+              <div className="rounded-lg border border-dashed border-[color:var(--s-muted)] p-2">
+                <p className="text-xs font-semibold">Tag your co-authors? They&rsquo;re on your card.</p>
+                <p className="mt-1 text-xs text-[color:var(--s-muted)]">{coAuthors.join(', ')}</p>
+                <button type="button" onClick={() => copyText(coAuthors.join(', '), 'names')} className="mt-1 inline-flex min-h-[40px] items-center gap-1 text-xs font-semibold underline underline-offset-2">
+                  {copied === 'names' ? 'Names copied' : 'Copy names'}
+                </button>
+                <p className="text-[11px] text-[color:var(--s-muted)]">We never tag or notify anyone. You decide who to mention.</p>
+              </div>
+            )}
+          </div>
+        )}
+
+        {!knownVisitor && unwrapButton}
+
+        <div className="grid grid-cols-2 gap-2 pt-1">
+          {canVideo && (
+            <button type="button" onClick={downloadVideo} disabled={disabled} className={ghost} aria-label="Download video">
               {busy === 'video' ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Film className="h-4 w-4" aria-hidden="true" />}
-              Download video
-            </button>
-          ) : (
-            <button type="button" onClick={onReplay} disabled={disabled} className={ghost}>
-              <RotateCcw className="h-4 w-4" aria-hidden="true" />
-              Replay
+              Video
             </button>
           )}
-        </div>
-        {canVideo && (
-          <button type="button" onClick={onReplay} disabled={disabled} className={`${ghost} w-full`}>
-            <RotateCcw className="h-4 w-4" aria-hidden="true" />
-            Replay
+          <button type="button" onClick={downloadImage} disabled={disabled} className={`${ghost} ${canVideo ? '' : 'col-span-2'}`} aria-label="Download image">
+            {busy === 'image' ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Download className="h-4 w-4" aria-hidden="true" />}
+            Image
           </button>
-        )}
+        </div>
 
         {busy === 'video' && (
-          <div className="rounded-lg bg-black/25 p-3 text-white" role="status">
+          <div className="rounded-lg bg-black/30 p-3 text-white" role="status">
             <div className="flex items-center justify-between gap-2 text-xs">
               <span>Recording your video… {Math.round(progress * 100)}%</span>
               <button type="button" onClick={() => abortRef.current?.abort()} className="inline-flex min-h-[40px] items-center gap-1 rounded-md px-2 font-semibold hover:bg-white/10">
@@ -189,14 +269,39 @@ export function StorySummary({ review, slides, theme, onThemeChange, profileUrl,
               </button>
             </div>
             <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-white/25">
-              <div className="h-full origin-left rounded-full bg-white transition-transform duration-200 scale-x-[var(--p)]" style={{ ['--p' as string]: String(progress) }} />
+              <div className="h-full origin-left scale-x-[var(--p)] rounded-full bg-white transition-transform duration-200" style={{ ['--p' as string]: String(progress) }} />
             </div>
-            <p className="mt-1 text-[11px] opacity-80">Keep this tab open; the clip records in real time (about {Math.round(buildTimeline(slides).totalMs / 1000)} seconds).</p>
+            <p className="mt-1 text-[11px] opacity-80">Keep this tab open. It records in real time ({durationS} seconds).</p>
           </div>
         )}
         {note && <p role="status" className="text-center text-xs text-[color:var(--s-muted)]">{note}</p>}
-        {error && <p role="alert" className="rounded-md bg-red-600/90 px-2 py-1 text-center text-xs text-white">{error}</p>}
-        {!canVideo && <p className="text-center text-[11px] text-[color:var(--s-muted)]">Video export is not available in this browser; the image works everywhere.</p>}
+        {error && <p role="alert" className="rounded-md bg-black/60 px-2 py-1 text-center text-xs text-white">{error}</p>}
+
+        <ThemePicker value={theme} onChange={onThemeChange} tone={theme === 'light' || theme === 'sport' ? 'page' : 'onDark'} className="pt-2" />
+
+        {onHiddenChange && (
+          <details className="rounded-lg bg-black/15 px-3 py-1 text-sm">
+            <summary className="flex min-h-[40px] cursor-pointer items-center gap-2 font-semibold">
+              <SlidersHorizontal className="h-4 w-4" aria-hidden="true" /> Edit what&rsquo;s shown
+            </summary>
+            <p className="text-xs text-[color:var(--s-muted)]">Unticked slides leave the story, the video and the card. Your shared link keeps the choice.</p>
+            <ul className="mt-1 pb-2">
+              {HIDEABLE_SLIDES.filter(h => allSlides.some(s => s.id === h.id)).map(h => (
+                <li key={h.id}>
+                  <label className="flex min-h-[40px] cursor-pointer items-center gap-2 text-sm">
+                    <input type="checkbox" checked={!hidden.includes(h.id)} onChange={() => toggleHidden(h.id)} className="h-4 w-4" />
+                    {h.label}
+                  </label>
+                </li>
+              ))}
+            </ul>
+          </details>
+        )}
+
+        <button type="button" onClick={onReplay} disabled={disabled} className="mx-auto flex min-h-[40px] items-center gap-1.5 text-sm font-semibold opacity-80 hover:opacity-100">
+          <RotateCcw className="h-4 w-4" aria-hidden="true" /> Replay
+        </button>
+        {!canVideo && <p className="text-center text-[11px] text-[color:var(--s-muted)]">This browser cannot record video. The image works everywhere.</p>}
       </div>
     </div>
   );

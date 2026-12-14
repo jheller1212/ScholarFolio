@@ -39,7 +39,8 @@ import { FeedbackPromptBanner } from './FeedbackPromptBanner';
 import { trackProfileView } from '../services/profile-views';
 import { useProfileViewEvent } from '../hooks/useProfileViewEvent';
 import { availableReviewYears, computeYearInReview } from '../lib/yearInReview/compute';
-import { clearReviewAutoplay, peekReviewAutoplay, reviewYearFromSearch, setReviewParam } from '../lib/yearInReview/autoplay';
+import { clearReviewAutoplay, peekReviewAutoplay, reviewYearFromSearch, setHideParam, setReviewParam } from '../lib/yearInReview/autoplay';
+import { parseHidden, serializeHidden, type StorySlideId } from '../lib/yearInReview/slides';
 import { isCardTheme, readSavedTheme, saveTheme } from '../lib/yearInReview/storyTheme';
 import type { CardTheme } from '../lib/yearInReview/card';
 import packageJson from '../../package.json';
@@ -100,6 +101,9 @@ export function ProfileView({
     return isCardTheme(fromLink) ? fromLink : readSavedTheme();
   });
   const changeYirTheme = (t: CardTheme) => { setYirTheme(t); saveTheme(t); };
+  // Slides left out of the story/card/video; a shared link carries ?hide=.
+  const [yirHidden, setYirHidden] = useState<StorySlideId[]>(() => parseHidden(window.location.search));
+  const changeYirHidden = (h: StorySlideId[]) => { setYirHidden(h); setHideParam(serializeHidden(h)); };
   const [dataAsOf, setDataAsOf] = useState<Date | null>(null);
   const [showClaimModal, setShowClaimModal] = useState(false);
   const [showSearchModal, setShowSearchModal] = useState(false);
@@ -523,6 +527,7 @@ export function ProfileView({
           theme={yirTheme}
           onThemeChange={changeYirTheme}
           onPlay={year => { setYearInReview({ open: false }); setStory({ open: true, year }); }}
+          hidden={yirHidden}
         />
       )}
 
@@ -536,6 +541,19 @@ export function ProfileView({
             onThemeChange={changeYirTheme}
             onClose={() => setStory({ open: false })}
             onSkipToCard={() => { setStory({ open: false }); setYearInReview({ open: true, year: storyYear }); }}
+            hidden={yirHidden}
+            onHiddenChange={changeYirHidden}
+            isOwner={claimedSlug ? claimedByCurrentUser : null}
+            onUnwrapOwn={() => {
+              setStory({ open: false });
+              onReset();
+              // The landing page's year-in-review block takes it from there.
+              setTimeout(() => {
+                const block = document.getElementById('year-in-review');
+                block?.scrollIntoView({ block: 'start' });
+                block?.querySelector<HTMLInputElement>('input')?.focus();
+              }, 150);
+            }}
           />
         </Suspense>
       )}

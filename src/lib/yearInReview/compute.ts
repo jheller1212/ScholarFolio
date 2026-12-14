@@ -41,7 +41,12 @@ export interface YearInReview {
   citationSeries: Array<{ year: number; citations: number }>;
   /** Short, honest highlight lines for the card. */
   highlights: string[];
+  /** "Firsts" that are true this year, most notable first. Never comparisons. */
+  firsts: Milestone[];
 }
+
+/** A personal first: first-ever paper, first citations, first solo paper. */
+export type Milestone = 'first-paper' | 'first-solo' | 'first-citations';
 
 const CURRENT_YEAR = () => new Date().getFullYear();
 
@@ -104,6 +109,17 @@ export function computeYearInReview(author: Author, year: number = CURRENT_YEAR(
     }
   }
 
+  // Personal firsts. A solo paper has no co-author besides the researcher.
+  const isSolo = (p: Publication) => p.authors.length > 0 && coAuthorsOf(p.authors, author.name).length === 0;
+  const firsts: Milestone[] = [];
+  if (firstPublicationYear === year && thisYear.length > 0) firsts.push('first-paper');
+  else if (thisYear.some(isSolo) && !before.some(isSolo)) firsts.push('first-solo');
+  const careerCitations = author.totalCitations ?? 0;
+  if (hasGraph && citationsThisYear !== null && citationsThisYear > 0 && careerCitations > 0
+    && Object.entries(graph).every(([y, n]) => Number(y) === year || !n)) {
+    firsts.push('first-citations');
+  }
+
   const partial = year >= CURRENT_YEAR();
   const review: YearInReview = {
     year,
@@ -124,6 +140,7 @@ export function computeYearInReview(author: Author, year: number = CURRENT_YEAR(
     firstPublicationYear,
     citationSeries,
     highlights: [],
+    firsts,
   };
   review.highlights = buildHighlights(review);
   return review;
@@ -166,15 +183,87 @@ export function buildHighlights(r: YearInReview): string[] {
   return out.slice(0, 4);
 }
 
+export type CaptionTone = 'grateful' | 'wry' | 'milestone';
+
+export const CAPTION_TONES: Array<{ id: CaptionTone; label: string; hint: string }> = [
+  { id: 'grateful', label: 'Grateful', hint: 'Thank the people behind the work' },
+  { id: 'wry', label: 'Wry', hint: 'A little self-deprecating' },
+  { id: 'milestone', label: 'Milestone', hint: 'Lead with your firsts' },
+];
+
 export interface CaptionOptions {
   /** Where the card links back to (the public profile). */
   profileUrl: string;
   /** 'x' keeps it under 280 characters; others are more generous. */
   platform?: 'linkedin' | 'x' | 'bluesky' | 'threads' | 'generic';
+  /** Voice of the caption; without it, the neutral summary caption. */
+  tone?: CaptionTone;
+}
+
+const FIRST_PHRASE: Record<Milestone, string> = {
+  'first-paper': 'my first paper',
+  'first-solo': 'my first solo paper',
+  'first-citations': 'my first citations',
+};
+
+function joinAnd(items: string[]): string {
+  if (items.length <= 1) return items.join('');
+  return `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`;
+}
+
+/** What happened, in plain words: "3 new papers and 919 citations so far". */
+function yearFacts(r: YearInReview): string {
+  const sofar = r.partial ? ' so far' : '';
+  const bits: string[] = [];
+  if (r.publicationsThisYear > 0) bits.push(`${fmt(r.publicationsThisYear)} new ${r.publicationsThisYear === 1 ? 'paper' : 'papers'}`);
+  if (r.citationsThisYear !== null && r.citationsThisYear > 0) bits.push(`${fmt(r.citationsThisYear)} ${r.citationsThisYear === 1 ? 'citation' : 'citations'}${sofar}`);
+  if (r.newCoAuthors.length > 0) bits.push(`${fmt(r.newCoAuthors.length)} new ${r.newCoAuthors.length === 1 ? 'co-author' : 'co-authors'}`);
+  return joinAnd(bits);
+}
+
+/**
+ * Captions in a human, first-person voice. No hashtag walls (two at most,
+ * LinkedIn only), no emoji, no "thrilled to announce", no dashes as filler.
+ */
+export function buildToneCaption(r: YearInReview, opts: CaptionOptions & { tone: CaptionTone }): string {
+  const platform = opts.platform ?? 'generic';
+  const facts = yearFacts(r);
+  const head = facts ? `My ${r.year} in research: ${facts}.` : `My ${r.year} in research.`;
+  const names = r.newCoAuthors.slice(0, 2);
+  let body: string;
+  switch (opts.tone) {
+    case 'grateful':
+      body = names.length
+        ? `None of it happens alone. Thank you to my co-authors and students, and welcome aboard ${joinAnd(names)}.`
+        : 'None of it happens alone. Thank you to my co-authors and students.';
+      break;
+    case 'wry':
+      body = r.publicationsThisYear > 0
+        ? 'Reviewer 2 did not win this year.'
+        : 'No new papers this year. Reviewer 2 is taking full credit.';
+      break;
+    case 'milestone': {
+      const firsts = r.firsts.map(f => FIRST_PHRASE[f]);
+      body = firsts.length
+        ? `This year brought ${joinAnd(firsts)}. Noting it here so future me remembers.`
+        : 'Another year of work in the books. Noting it here so future me remembers.';
+      break;
+    }
+  }
+  const tags = platform === 'linkedin' ? ' #YearInReview #AcademicLife' : '';
+  const link = ` ${opts.profileUrl}`;
+  let text = `${head} ${body}${link}${tags}`;
+  if (platform === 'x' && text.length > 280) {
+    text = `${head} ${body}${link}`;
+    if (text.length > 280) text = `${head}${link}`;
+    if (text.length > 280) text = `My ${r.year} in research.${link}`;
+  }
+  return text;
 }
 
 /** Ready-to-paste caption; the researcher can edit it before posting. */
 export function buildCaption(r: YearInReview, opts: CaptionOptions): string {
+  if (opts.tone) return buildToneCaption(r, { ...opts, tone: opts.tone });
   const platform = opts.platform ?? 'generic';
   const sofar = r.partial ? ' so far' : '';
   const bits: string[] = [];

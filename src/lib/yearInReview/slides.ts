@@ -1,5 +1,5 @@
 import { venueDisplayName } from '../../utils/venue';
-import type { YearInReview } from './compute';
+import { buildHighlights, type Milestone, type YearInReview } from './compute';
 
 /**
  * The "unwrapped" story: the year in review as a sequence of full-screen
@@ -12,6 +12,7 @@ import type { YearInReview } from './compute';
  */
 export type StorySlide =
   | { id: 'intro'; name: string; year: number }
+  | { id: 'milestone'; year: number; kind: Milestone }
   | { id: 'published'; year: number; count: number; topVenue: string | null }
   | { id: 'total'; total: number; since: number | null }
   | { id: 'citations'; year: number; count: number; partial: boolean; growthPct: number | null; lastYearCount: number | null; series: Array<{ year: number; citations: number }> }
@@ -41,6 +42,9 @@ export function firstName(name: string): string {
 /** The slides for a review, in order, with empty ones left out. */
 export function buildStorySlides(r: YearInReview): StorySlide[] {
   const slides: StorySlide[] = [{ id: 'intro', name: r.name, year: r.year }];
+
+  // One "first" badge at most, right after the intro.
+  if (r.firsts.length > 0) slides.push({ id: 'milestone', year: r.year, kind: r.firsts[0] });
 
   if (r.publicationsThisYear > 0) {
     slides.push({ id: 'published', year: r.year, count: r.publicationsThisYear, topVenue: r.topVenue });
@@ -116,5 +120,75 @@ export function exampleReview(year: number = new Date().getFullYear()): YearInRe
       `196 citations received in ${year} so far`,
       '3 first-time co-authors, such as M. Okafor and L. Jansen',
     ],
+    firsts: [],
+  };
+}
+
+/** Slides the researcher may leave out of their story, card and video. */
+export const HIDEABLE_SLIDES: Array<{ id: StorySlideId; label: string }> = [
+  { id: 'milestone', label: 'Milestone badge' },
+  { id: 'published', label: 'New papers' },
+  { id: 'total', label: 'Career papers' },
+  { id: 'citations', label: 'Citations this year' },
+  { id: 'mostCited', label: 'Most cited paper' },
+  { id: 'coauthors', label: 'Co-authors' },
+  { id: 'career', label: 'All-time numbers' },
+];
+const HIDEABLE_IDS = new Set<string>(HIDEABLE_SLIDES.map(h => h.id));
+
+/** ?hide=citations,career from a URL search string (unknown ids ignored). */
+export function parseHidden(search: string): StorySlideId[] {
+  const raw = new URLSearchParams(search).get('hide') ?? '';
+  const out: StorySlideId[] = [];
+  for (const part of raw.split(',')) {
+    const id = part.trim();
+    if (HIDEABLE_IDS.has(id) && !out.includes(id as StorySlideId)) out.push(id as StorySlideId);
+  }
+  return out;
+}
+
+/** Stable, URL-friendly form of a hidden set ('' when nothing is hidden). */
+export function serializeHidden(hidden: StorySlideId[]): string {
+  return HIDEABLE_SLIDES.map(h => h.id).filter(id => hidden.includes(id)).join(',');
+}
+
+export function applyHidden(slides: StorySlide[], hidden: StorySlideId[]): StorySlide[] {
+  if (hidden.length === 0) return slides;
+  return slides.filter(s => !HIDEABLE_IDS.has(s.id) || !hidden.includes(s.id));
+}
+
+/**
+ * The review as the card should show it with some slides hidden: hidden
+ * facts leave the highlight lines, and hidden citations leave the card's
+ * stats and chart too.
+ */
+export function maskReview(r: YearInReview, hidden: StorySlideId[]): YearInReview {
+  if (hidden.length === 0) return r;
+  const has = (id: StorySlideId) => hidden.includes(id);
+  const noCitations = has('citations');
+  const variant: YearInReview = {
+    ...r,
+    publicationsThisYear: has('published') ? 0 : r.publicationsThisYear,
+    topVenue: has('published') ? null : r.topVenue,
+    citationsThisYear: noCitations ? null : r.citationsThisYear,
+    citationsLastYear: noCitations ? null : r.citationsLastYear,
+    citationGrowthPct: noCitations ? null : r.citationGrowthPct,
+    citationSeries: noCitations ? [] : r.citationSeries,
+    mostCitedThisYear: has('mostCited') ? null : r.mostCitedThisYear,
+    newCoAuthors: has('coauthors') ? [] : r.newCoAuthors,
+    coAuthorsThisYear: has('coauthors') ? 0 : r.coAuthorsThisYear,
+    firstPublicationYear: has('total') || has('career') ? null : r.firstPublicationYear,
+    firsts: has('milestone') ? [] : r.firsts,
+  };
+  const highlights = buildHighlights(variant).filter(line => !(has('published') && line.startsWith('No new publications')));
+  return {
+    ...r,
+    citationsThisYear: variant.citationsThisYear,
+    citationsLastYear: variant.citationsLastYear,
+    citationGrowthPct: variant.citationGrowthPct,
+    citationSeries: variant.citationSeries,
+    mostCitedThisYear: variant.mostCitedThisYear,
+    firsts: variant.firsts,
+    highlights,
   };
 }

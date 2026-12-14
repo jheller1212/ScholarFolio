@@ -140,3 +140,13 @@ export function saveTheme(theme: CardTheme): void {
     // Private mode or storage disabled: the choice lasts for this visit only.
   }
 }
+
+/**
+ * A theme that tends to suit a platform: Light for LinkedIn's feed, Vivid for
+ * Bluesky and Threads. Only a suggestion; null keeps the current theme.
+ */
+export function suggestedTheme(platform: 'linkedin' | 'x' | 'bluesky' | 'threads' | 'story'): CardTheme | null {
+  if (platform === 'linkedin') return 'light';
+  if (platform === 'bluesky' || platform === 'threads' || platform === 'story') return 'vivid';
+  return null;
+}

@@ -40,7 +40,7 @@ export function StoryPreview({ className = '' }: { className?: string }) {
       className={`relative aspect-[9/16] overflow-hidden rounded-2xl text-left text-[color:var(--s-text)] shadow-elevated ring-1 ring-black/10 [container-type:inline-size] ${className}`}
       style={skinVars(skin)}
     >
-      <StoryBackdrop key={`bg-${step}`} skin={skin} animate={!reduced} />
+      <StoryBackdrop key={`bg-${step}`} skin={skin} animate={!reduced} slideIndex={index} />
       <StorySlideView key={step} slide={slides[index]} skin={skin} animate={!reduced} />
       <StoryChrome urlLabel="scholarfolio.org/your-name" skin={skin} />
       <div className="absolute inset-x-[4cqw] top-[4cqw] flex gap-[1.5cqw]">

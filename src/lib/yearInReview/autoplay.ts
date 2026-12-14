@@ -61,6 +61,19 @@ export function setReviewParam(year: number | null): void {
   }
 }
 
+/** Mirrors the hidden-slide choice into ?hide= (removed when empty). */
+export function setHideParam(serialized: string): void {
+  try {
+    const url = new URL(window.location.href);
+    if ((url.searchParams.get('hide') ?? '') === serialized) return;
+    if (serialized) url.searchParams.set('hide', serialized);
+    else url.searchParams.delete('hide');
+    window.history.replaceState(window.history.state, '', url.pathname + url.search + url.hash);
+  } catch {
+    // Non-critical.
+  }
+}
+
 const BANNER_KEY = 'sf_yir_banner_dismissed';
 
 export function isReviewBannerDismissed(): boolean {

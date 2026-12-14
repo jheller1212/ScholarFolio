@@ -1,12 +1,12 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { ChevronLeft, ChevronRight, LayoutTemplate, Pause, Play, X } from 'lucide-react';
 import { useFocusTrap } from '../../hooks/useFocusTrap';
 import { prefersReducedMotion } from '../../lib/motion';
 import { trackEvent } from '../../lib/analytics';
-import { buildStorySlides } from '../../lib/yearInReview/slides';
+import { applyHidden, buildStorySlides, maskReview, type StorySlideId } from '../../lib/yearInReview/slides';
 import { skinVars, storySkin } from '../../lib/yearInReview/storyTheme';
-import { STORY_SLIDE_MS } from '../../lib/yearInReview/video';
+import { storySlideMs } from '../../lib/yearInReview/video';
 import { StoryBackdrop, StoryChrome, StorySlideView } from './StorySlideView';
 import { StorySummary } from './StorySummary';
 import type { CardTheme } from '../../lib/yearInReview/card';
@@ -23,11 +23,19 @@ interface UnwrappedStoryProps {
   onClose: () => void;
   /** Opens the static card editor (YearInReviewModal). */
   onSkipToCard: () => void;
+  /** Slides the researcher left out (also dropped from the card and video). */
+  hidden?: StorySlideId[];
+  onHiddenChange?: (hidden: StorySlideId[]) => void;
+  /** True when the signed-in viewer owns this profile; false/null: a visitor. */
+  isOwner?: boolean | null;
+  /** Visitors: start the "unwrap your own year" flow. */
+  onUnwrapOwn?: () => void;
   /** Test hook: force the reduced-motion path. */
   reducedMotion?: boolean;
 }
 
 const HOLD_MS = 220;
+const EMPTY: StorySlideId[] = [];
 const SWIPE_PX = 50;
 
 /**
@@ -36,34 +44,42 @@ const SWIPE_PX = 50;
  * on the shareable card. With reduced motion the numbers appear at once and
  * slides only move when the visitor taps.
  */
-export function UnwrappedStory({ review, profileUrl, sourceLabel, theme, onThemeChange, onClose, onSkipToCard, reducedMotion }: UnwrappedStoryProps) {
-  const slides = useMemo(() => buildStorySlides(review), [review]);
+export function UnwrappedStory({ review, profileUrl, sourceLabel, theme, onThemeChange, onClose, onSkipToCard, hidden = EMPTY, onHiddenChange, isOwner = null, onUnwrapOwn, reducedMotion }: UnwrappedStoryProps) {
+  const allSlides = useMemo(() => buildStorySlides(review), [review]);
+  const slides = useMemo(() => applyHidden(allSlides, hidden), [allSlides, hidden]);
+  const shownReview = useMemo(() => maskReview(review, hidden), [review, hidden]);
+  const slideMs = storySlideMs(slides.length);
   const reduced = useMemo(() => reducedMotion ?? prefersReducedMotion(), [reducedMotion]);
-  const [index, setIndex] = useState(0);
+  // The current slide is tracked by id (ids are unique within a story), so
+  // hiding or showing slides from the summary never moves the viewer.
+  const [currentId, setCurrentId] = useState<StorySlideId>('intro');
   const [replayKey, setReplayKey] = useState(0);
   const [held, setHeld] = useState(false);
   const [hovered, setHovered] = useState(false);
   const [userPaused, setUserPaused] = useState(false);
   const [busy, setBusy] = useState(false);
   const trapRef = useFocusTrap<HTMLDivElement>(onClose, true);
-  const remainingRef = useRef(STORY_SLIDE_MS);
+  const remainingRef = useRef(slideMs);
   const pointerRef = useRef<{ x: number; y: number; holdTimer: ReturnType<typeof setTimeout> | null; wasHeld: boolean } | null>(null);
 
   const last = slides.length - 1;
+  const found = slides.findIndex(s => s.id === currentId);
+  const index = found >= 0 ? found : 0;
   const slide = slides[index];
   const onSummary = slide.id === 'summary';
   const urlLabel = profileUrl.replace(/^https?:\/\//, '').replace(/\/$/, '');
 
   const go = useCallback((delta: number) => {
-    setIndex(i => {
+    setCurrentId(id => {
+      const i = Math.max(0, slides.findIndex(s => s.id === id));
       const next = Math.min(last, Math.max(0, i + delta));
       if (next === i && delta < 0) setReplayKey(k => k + 1); // restart the first slide
-      return next;
+      return slides[next].id;
     });
-  }, [last]);
+  }, [last, slides]);
 
   const replay = useCallback(() => {
-    setIndex(0);
+    setCurrentId('intro');
     setReplayKey(k => k + 1);
     trackEvent('year_in_review_story_replay', { year: review.year });
   }, [review.year]);
@@ -86,7 +102,7 @@ export function UnwrappedStory({ review, profileUrl, sourceLabel, theme, onTheme
 
   // Auto-advance. The remaining time survives pauses: a cleanup subtracts the
   // time already shown, and a new slide resets it.
-  useEffect(() => { remainingRef.current = STORY_SLIDE_MS; }, [index, replayKey]);
+  useEffect(() => { remainingRef.current = slideMs; }, [index, replayKey, slideMs]);
   const running = !reduced && !held && !hovered && !userPaused && !onSummary && !busy;
   useEffect(() => {
     if (!running) return;
@@ -175,12 +191,17 @@ export function UnwrappedStory({ review, profileUrl, sourceLabel, theme, onTheme
         className={`relative h-[100dvh] w-full select-none overflow-hidden text-[color:var(--s-text)] [container-type:inline-size] sm:h-[min(92dvh,900px)] sm:w-auto sm:aspect-[9/16] sm:rounded-2xl sm:shadow-2xl ${paused ? 'story-paused' : ''}`}
         style={skinVars(skin)}
       >
-        <StoryBackdrop key={`bg-${index}-${replayKey}-${theme}`} skin={skin} animate={!reduced} />
+        <StoryBackdrop key={`bg-${index}-${replayKey}-${theme}`} skin={skin} animate={!reduced} slideIndex={index} summary={onSummary} />
 
         {onSummary ? (
           <StorySummary
-            review={review}
+            review={shownReview}
             slides={slides}
+            allSlides={allSlides}
+            hidden={hidden}
+            onHiddenChange={onHiddenChange}
+            isOwner={isOwner}
+            onUnwrapOwn={onUnwrapOwn}
             theme={theme}
             onThemeChange={onThemeChange}
             profileUrl={profileUrl}
@@ -217,7 +238,11 @@ export function UnwrappedStory({ review, profileUrl, sourceLabel, theme, onTheme
                 {i < index || (i === index && (reduced || onSummary)) ? (
                   <div className="h-full w-full bg-[var(--s-track-fill)]" />
                 ) : i === index ? (
-                  <div key={`p-${index}-${replayKey}`} className="story-progress h-full w-full bg-[var(--s-track-fill)]" />
+                  <div
+                    key={`p-${index}-${replayKey}`}
+                    className="story-progress h-full w-full bg-[var(--s-track-fill)] [animation-duration:var(--dur)]"
+                    style={{ ['--dur' as string]: `${slideMs}ms` } as CSSProperties}
+                  />
                 ) : null}
               </div>
             ))}
@@ -235,7 +260,7 @@ export function UnwrappedStory({ review, profileUrl, sourceLabel, theme, onTheme
                 {userPaused ? <Play className="h-5 w-5" aria-hidden="true" /> : <Pause className="h-5 w-5" aria-hidden="true" />}
               </button>
             )}
-            <button
+            {!onSummary && <button
               type="button"
               onClick={onSkipToCard}
               disabled={busy}
@@ -243,7 +268,7 @@ export function UnwrappedStory({ review, profileUrl, sourceLabel, theme, onTheme
             >
               <LayoutTemplate className="h-4 w-4" aria-hidden="true" />
               Skip to card
-            </button>
+            </button>}
             <button
               type="button"
               onClick={onClose}

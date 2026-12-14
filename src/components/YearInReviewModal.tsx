@@ -10,6 +10,7 @@ import { useFocusTrap } from '../hooks/useFocusTrap';
 import { trackEvent } from '../lib/analytics';
 import { yearInReviewLink } from '../lib/yearInReview/links';
 import { ThemePicker } from './yearInReview/ThemePicker';
+import { maskReview, type StorySlideId } from '../lib/yearInReview/slides';
 
 interface YearInReviewModalProps {
   isOpen: boolean;
@@ -29,6 +30,8 @@ interface YearInReviewModalProps {
   onThemeChange?: (theme: CardTheme) => void;
   /** Opens the animated story for the selected year. */
   onPlay?: (year: number) => void;
+  /** Story slides the researcher left out; their facts leave the card too. */
+  hidden?: StorySlideId[];
 }
 
 type Platform = NonNullable<CaptionOptions['platform']>;
@@ -63,7 +66,7 @@ function formatDate(d: Date): string {
  * is already on screen. Honest by construction: every number on the card is
  * also on the profile page, labelled with its source and date.
  */
-export function YearInReviewModal({ isOpen, onClose, author, profileUrl, sourceName, dataAsOf, initialYear, theme: themeProp = 'dark', onThemeChange, onPlay }: YearInReviewModalProps) {
+export function YearInReviewModal({ isOpen, onClose, author, profileUrl, sourceName, dataAsOf, initialYear, theme: themeProp = 'dark', onThemeChange, onPlay, hidden }: YearInReviewModalProps) {
   const [localTheme, setLocalTheme] = useState<CardTheme>(themeProp);
   const theme = onThemeChange ? themeProp : localTheme;
   const pickTheme = (t: CardTheme) => { setLocalTheme(t); onThemeChange?.(t); };
@@ -78,7 +81,7 @@ export function YearInReviewModal({ isOpen, onClose, author, profileUrl, sourceN
   const [toast, setToast] = useState<string | null>(null);
   const trapRef = useFocusTrap<HTMLDivElement>(onClose, isOpen);
 
-  const review = useMemo(() => computeYearInReview(author, year), [author, year]);
+  const review = useMemo(() => maskReview(computeYearInReview(author, year), hidden ?? []), [author, year, hidden]);
   const urlLabel = profileUrl.replace(/^https?:\/\//, '').replace(/\/$/, '');
   const sourceLabel = `Data: ${sourceName}${dataAsOf ? `, ${formatDate(dataAsOf)}` : ''}`;
   const linkFor = (source: Platform) => yearInReviewLink(profileUrl, year, source, theme);
