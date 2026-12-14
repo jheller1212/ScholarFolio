@@ -14,7 +14,7 @@ export type StorySlide =
   | { id: 'intro'; name: string; year: number }
   | { id: 'published'; year: number; count: number; topVenue: string | null }
   | { id: 'total'; total: number; since: number | null }
-  | { id: 'citations'; year: number; count: number; partial: boolean; growth: string | null; series: Array<{ year: number; citations: number }> }
+  | { id: 'citations'; year: number; count: number; partial: boolean; growthPct: number | null; lastYearCount: number | null; series: Array<{ year: number; citations: number }> }
   | { id: 'mostCited'; year: number; title: string; venue: string; citations: number }
   | { id: 'coauthors'; year: number; count: number; firstTime: boolean; names: string[] }
   | { id: 'career'; totalCitations: number; hIndex: number }
@@ -28,21 +28,6 @@ export function fmt(n: number): string {
 
 export function plural(n: number, one: string, many: string): string {
   return n === 1 ? one : many;
-}
-
-/**
- * Neutral wording for the change in citations: a rise is named, a fall is
- * stated as last year's figure (with a reminder when the year is still
- * running), never as a loss.
- */
-export function growthNote(r: Pick<YearInReview, 'year' | 'partial' | 'citationGrowthPct' | 'citationsLastYear'>): string | null {
-  const prev = r.year - 1;
-  const last = r.citationsLastYear ?? 0;
-  const pct = r.citationGrowthPct;
-  if (pct === null) return last > 0 ? `${fmt(last)} in ${prev}` : null;
-  if (pct >= 3) return `Up ${pct}% on ${prev}`;
-  if (pct > -3) return `About the same as ${prev}`;
-  return r.partial ? `${fmt(last)} in ${prev}, and ${r.year} is still running` : `${fmt(last)} in ${prev}`;
 }
 
 /** First name for friendly copy, skipping titles such as "Dr." or "Prof.". */
@@ -69,7 +54,8 @@ export function buildStorySlides(r: YearInReview): StorySlide[] {
       year: r.year,
       count: r.citationsThisYear,
       partial: r.partial,
-      growth: growthNote(r),
+      growthPct: r.citationGrowthPct,
+      lastYearCount: r.citationsLastYear,
       series: r.citationSeries,
     });
   }
@@ -92,30 +78,6 @@ export function buildStorySlides(r: YearInReview): StorySlide[] {
   }
   slides.push({ id: 'summary', year: r.year });
   return slides;
-}
-
-/** One plain sentence per slide, for screen readers and alt text. */
-export function slideSentence(s: StorySlide): string {
-  switch (s.id) {
-    case 'intro':
-      return `${s.name}, your ${s.year} in research.`;
-    case 'published':
-      return `You published ${fmt(s.count)} new ${plural(s.count, 'paper', 'papers')} in ${s.year}.${s.topVenue ? ` Most often in ${s.topVenue}.` : ''}`;
-    case 'total':
-      return `That brings you to ${fmt(s.total)} ${plural(s.total, 'publication', 'publications')}${s.since ? ` since ${s.since}` : ''}.`;
-    case 'citations':
-      return `Your work was cited ${fmt(s.count)} ${plural(s.count, 'time', 'times')} in ${s.year}${s.partial ? ' so far' : ''}.${s.growth ? ` ${s.growth}.` : ''}`;
-    case 'mostCited':
-      return `Your most cited ${s.year} paper: ${s.title}, cited ${fmt(s.citations)} ${plural(s.citations, 'time', 'times')}.`;
-    case 'coauthors':
-      return s.firstTime
-        ? `You worked with ${fmt(s.count)} first-time ${plural(s.count, 'co-author', 'co-authors')}${s.names.length ? `, including ${s.names.join(', ')}` : ''}.`
-        : `You worked with ${fmt(s.count)} ${plural(s.count, 'co-author', 'co-authors')} in ${s.year}.`;
-    case 'career':
-      return `Across your career: ${fmt(s.totalCitations)} citations and an h-index of ${fmt(s.hIndex)}.`;
-    case 'summary':
-      return `Your ${s.year} in review, ready to share.`;
-  }
 }
 
 /**
