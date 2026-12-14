@@ -327,6 +327,35 @@ body {
   display: none;
 }
 
+/* ===== Year-in-review story ===== */
+@keyframes storyIn {
+  from { opacity: 0; transform: translateY(24px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes storyPop {
+  0% { opacity: 0; transform: scale(0.6); }
+  60% { opacity: 1; transform: scale(1.06); }
+  100% { opacity: 1; transform: scale(1); }
+}
+@keyframes storyGrow {
+  from { transform: scaleY(0); }
+  to { transform: scaleY(1); }
+}
+@keyframes storyBlock {
+  from { transform: translateX(60%) rotate(-18deg); }
+  to { transform: translateX(0) rotate(-18deg); }
+}
+@keyframes storyProgress {
+  from { transform: scaleX(0); }
+  to { transform: scaleX(1); }
+}
+.story-in { animation: storyIn 520ms cubic-bezier(0.16, 1, 0.3, 1) both; }
+.story-pop { animation: storyPop 650ms cubic-bezier(0.16, 1, 0.3, 1) both; }
+.story-grow { animation: storyGrow 700ms cubic-bezier(0.16, 1, 0.3, 1) both; transform-origin: bottom; }
+.story-block { animation: storyBlock 700ms cubic-bezier(0.16, 1, 0.3, 1) both; }
+.story-progress { animation: storyProgress 4000ms linear both; transform-origin: left; }
+.story-paused .story-progress { animation-play-state: paused; }
+
 /* Reduced motion */
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {

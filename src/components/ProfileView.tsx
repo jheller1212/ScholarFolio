@@ -1,7 +1,8 @@
-import React, { useState, useEffect, lazy, Suspense } from 'react';
-import { Search, ArrowLeft, BookOpen, Users, LineChart, Network, BarChart as ChartBar, User, Unlock, BadgeCheck, Globe, FileText, MessageSquare, MapPin, AlertTriangle } from 'lucide-react';
+import React, { useState, useEffect, useMemo, lazy, Suspense } from 'react';
+import { Search, ArrowLeft, BookOpen, Users, LineChart, Network, BarChart as ChartBar, User, Unlock, BadgeCheck, Globe, FileText, MessageSquare, MapPin, AlertTriangle, Sparkles } from 'lucide-react';
 import { EmbedModal } from './EmbedModal';
 import { YearInReviewModal } from './YearInReviewModal';
+import { YearInReviewBanner } from './yearInReview/YearInReviewBanner';
 import { fetchProfileDataAsOf } from '../services/profile-freshness';
 import { ClaimProfileModal } from './ClaimProfileModal';
 import { ClaimProfileBar } from './ClaimProfileBar';
@@ -23,6 +24,7 @@ const CitationNetwork = lazy(() => import('./CitationNetwork').then(m => ({ defa
 const CoAuthorMap = lazy(() => import('./CoAuthorMap').then(m => ({ default: m.CoAuthorMap })));
 const OpenScienceTab = lazy(() => import('./OpenScienceTab').then(m => ({ default: m.OpenScienceTab })));
 const NarrativeCvTab = lazy(() => import('./NarrativeCvTab').then(m => ({ default: m.NarrativeCvTab })));
+const UnwrappedStory = lazy(() => import('./yearInReview/UnwrappedStory').then(m => ({ default: m.UnwrappedStory })));
 import { Logo } from './Logo';
 import { useAuth } from '../contexts/AuthContext';
 import { readCvPreset, clearCvTabPreset } from '../lib/cvPreset';
@@ -36,6 +38,10 @@ import { FeedbackModal } from './FeedbackModal';
 import { FeedbackPromptBanner } from './FeedbackPromptBanner';
 import { trackProfileView } from '../services/profile-views';
 import { useProfileViewEvent } from '../hooks/useProfileViewEvent';
+import { availableReviewYears, computeYearInReview } from '../lib/yearInReview/compute';
+import { clearReviewAutoplay, peekReviewAutoplay, reviewYearFromSearch, setReviewParam } from '../lib/yearInReview/autoplay';
+import { readSavedTheme, saveTheme } from '../lib/yearInReview/storyTheme';
+import type { CardTheme } from '../lib/yearInReview/card';
 import packageJson from '../../package.json';
 
 interface ProfileViewProps {
@@ -78,11 +84,17 @@ export function ProfileView({
   useEffect(() => { clearCvTabPreset(); }, []);
   const [imgError, setImgError] = useState(false);
   const [showEmbed, setShowEmbed] = useState(false);
-  // ?review=2026 (from a shared card) opens the year-in-review straight away.
-  const [yearInReview, setYearInReview] = useState<{ open: boolean; year?: number }>(() => {
-    const y = Number(new URLSearchParams(window.location.search).get('review'));
-    return y >= 2000 && y <= new Date().getFullYear() ? { open: true, year: y } : { open: false };
+  // Year in review: the static card editor (modal) and the animated story.
+  // ?review=2026 (from a shared card) or the landing page's year-in-review
+  // search plays the story straight away; "Skip to card" opens the modal.
+  const [yearInReview, setYearInReview] = useState<{ open: boolean; year?: number }>({ open: false });
+  const [story, setStory] = useState<{ open: boolean; year?: number }>(() => {
+    const y = reviewYearFromSearch(window.location.search) ?? peekReviewAutoplay();
+    return y ? { open: true, year: y } : { open: false };
   });
+  useEffect(() => { clearReviewAutoplay(); }, []);
+  const [yirTheme, setYirTheme] = useState<CardTheme>(() => readSavedTheme());
+  const changeYirTheme = (t: CardTheme) => { setYirTheme(t); saveTheme(t); };
   const [dataAsOf, setDataAsOf] = useState<Date | null>(null);
   const [showClaimModal, setShowClaimModal] = useState(false);
   const [showSearchModal, setShowSearchModal] = useState(false);
@@ -121,14 +133,27 @@ export function ProfileView({
   // OpenAlex ("openalex:<id>"). ORCID verification makes claiming safe for both.
   const claimAuthorId = isOpenAlexProfile ? rawUserId : scholarId;
 
+  const reviewYears = useMemo(() => (data ? availableReviewYears(data) : [new Date().getFullYear()]), [data]);
+  const storyYear = story.year && reviewYears.includes(story.year) ? story.year : reviewYears[0];
+  const storyReview = useMemo(() => (data && story.open ? computeYearInReview(data, storyYear) : null), [data, story.open, storyYear]);
+  const anyReviewOpen = story.open || yearInReview.open;
+
+  // Keep ?review=YYYY in the address bar while the story plays, so the page
+  // can be shared or reloaded mid-story; drop it once everything is closed.
+  useEffect(() => {
+    if (!data) return;
+    if (story.open) setReviewParam(storyYear);
+    else if (!yearInReview.open) setReviewParam(null);
+  }, [data, story.open, storyYear, yearInReview.open]);
+
   // Date the profile data was fetched, for the year-in-review card footer.
   useEffect(() => {
-    if (!yearInReview.open) return;
+    if (!anyReviewOpen) return;
     if (data?.cacheStatus === 'miss' || isOpenAlexProfile || !scholarId) { setDataAsOf(new Date()); return; }
     let cancelled = false;
     fetchProfileDataAsOf(scholarId).then(d => { if (!cancelled) setDataAsOf(d ?? new Date()); });
     return () => { cancelled = true; };
-  }, [yearInReview.open, data?.cacheStatus, isOpenAlexProfile, scholarId]);
+  }, [anyReviewOpen, data?.cacheStatus, isOpenAlexProfile, scholarId]);
 
   // Check if this profile has been claimed
   useEffect(() => {
@@ -340,7 +365,7 @@ export function ProfileView({
               claimedVerified={claimedVerified}
               prefetchedGeo={prefetchedGeo}
               onEmbed={() => setShowEmbed(true)}
-              onYearInReview={() => setYearInReview({ open: true })}
+              onYearInReview={() => setStory({ open: true })}
               onClaim={() => setShowClaimModal(true)}
               onCorrect={() => setShowCorrectModal(true)}
             />

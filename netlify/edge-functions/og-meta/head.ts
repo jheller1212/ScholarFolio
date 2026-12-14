@@ -16,6 +16,8 @@ export interface HeadInput {
   fallbackName?: string | null;
   // ScholarFolio URLs of confirmed co-authors (schema.org colleague).
   colleagues?: string[];
+  // Shared with ?review=YYYY: preview the year card instead of the profile card.
+  review?: { year: number; theme?: string | null } | null;
 }
 
 export function escapeAttr(str: string): string {
@@ -49,6 +51,43 @@ export function shareCardUrl(name: string | undefined, data: ScholarData, author
   return `${SITE}/og/${encodeURIComponent(authorId)}.png?v=${version}`;
 }
 
+// Landscape year-in-review card (netlify/functions/yir-image). Versioned by the
+// year (path) and the day the cached data was fetched, so platforms re-fetch
+// when the numbers change; the function falls back to the profile card.
+export function yearCardUrl(authorId: string, year: number, data: ScholarData, theme?: string | null): string {
+  const version = data.snapshotDate ?? `${data.totalCitations ?? 0}-${data.hIndex ?? 0}`;
+  const themeParam = theme && theme !== 'dark' ? `&theme=${encodeURIComponent(theme)}` : '';
+  return `${SITE}/og/yir/${year}/${encodeURIComponent(authorId)}.png?v=${encodeURIComponent(version)}${themeParam}`;
+}
+
+const fmt = (n: number): string => n.toLocaleString('en-US');
+
+// The facts the card's highlights carry (src/lib/yearInReview/compute.ts),
+// recomputed here because edge functions can't import the app's modules.
+export function yearDescription(name: string, data: ScholarData, year: number, now: Date = new Date()): string {
+  const sofar = year >= now.getFullYear() ? ' so far' : '';
+  const pubs = (data.publications ?? []).filter((p) => Number(p.year) === year);
+  const graph = data.metrics?.citationsPerYear ?? {};
+  const hasGraph = Object.keys(graph).length > 0;
+  const parts: string[] = [];
+  parts.push(pubs.length
+    ? `${fmt(pubs.length)} new ${pubs.length === 1 ? 'publication' : 'publications'}`
+    : `no new publications indexed${sofar}`);
+  if (hasGraph) {
+    const cites = Number(graph[String(year)] ?? 0);
+    const prev = Number(graph[String(year - 1)] ?? 0);
+    let line = `${fmt(cites)} ${cites === 1 ? 'citation' : 'citations'} received${sofar}`;
+    if (prev > 0) {
+      const pct = Math.round(((cites - prev) / prev) * 100);
+      line += pct >= 0 ? ` (up ${pct}% on ${year - 1})` : ` (${Math.abs(pct)}% fewer than ${year - 1})`;
+    }
+    parts.push(line);
+  }
+  const top = [...pubs].sort((a, b) => Number(b.citations ?? 0) - Number(a.citations ?? 0))[0];
+  if (top?.title && Number(top.citations ?? 0) > 0) parts.push(`most cited: "${top.title}"`);
+  return `${name}'s ${year} in research: ${parts.join(' · ')}. Made with ScholarFolio, free for every researcher.`;
+}
+
 export function buildDescription(name: string | undefined, data: ScholarData): string {
   if (!name) return DEFAULT_DESCRIPTION;
   const parts: string[] = [];
@@ -63,12 +102,17 @@ export function buildDescription(name: string | undefined, data: ScholarData): s
   return `${name}: ${parts.join(' · ')}. Citation trends, co-author network, and field-normalized metrics on ScholarFolio.`;
 }
 
-export function buildHead({ data, authorId, claimedSlug, fallbackName, colleagues }: HeadInput): { tags: string; title: string } {
+export function buildHead({ data, authorId, claimedSlug, fallbackName, colleagues, review }: HeadInput): { tags: string; title: string } {
   const name = data.name || fallbackName || undefined;
-  const title = name ? `${name} — ScholarFolio` : DEFAULT_TITLE;
-  const description = buildDescription(name, data);
-  const image = shareCardUrl(name, data, authorId);
   const url = canonicalUrl(authorId, claimedSlug);
+  // The year card needs the cached profile (publications and citation graph).
+  const year = review && data.name ? review.year : null;
+  const title = year && name ? `${name}'s ${year} in research` : name ? `${name} — ScholarFolio` : DEFAULT_TITLE;
+  const description = year && name ? yearDescription(name, data, year) : buildDescription(name, data);
+  const image = year ? yearCardUrl(authorId, year, data, review?.theme) : shareCardUrl(name, data, authorId);
+  const imageAlt = year && name ? `${name}'s ${year} in review card on ScholarFolio` : name ? `${name} on ScholarFolio` : 'ScholarFolio';
+  // LinkedIn re-scrapes og:url, so the shared review link must point at itself.
+  const ogUrl = year ? `${url}?review=${year}${review?.theme && review.theme !== 'dark' ? `&theme=${encodeURIComponent(review.theme)}` : ''}` : url;
 
   // schema.org Person — structured data for search engines. JSON.stringify
   // handles escaping; "<" is additionally escaped so cached profile text can
@@ -101,8 +145,8 @@ export function buildHead({ data, authorId, claimedSlug, fallbackName, colleague
     <meta property="og:image" content="${escapeAttr(image)}" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
-    <meta property="og:image:alt" content="${escapeAttr(name ? `${name} on ScholarFolio` : 'ScholarFolio')}" />
-    <meta property="og:url" content="${escapeAttr(url)}" />
+    <meta property="og:image:alt" content="${escapeAttr(imageAlt)}" />
+    <meta property="og:url" content="${escapeAttr(ogUrl)}" />
     <meta property="og:type" content="profile" />
     <meta property="og:site_name" content="ScholarFolio" />
     <meta name="twitter:card" content="summary_large_image" />
