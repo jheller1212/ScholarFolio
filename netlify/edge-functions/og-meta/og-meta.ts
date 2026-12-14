@@ -4,7 +4,7 @@ import type { CoauthorLink } from './body.ts';
 import { candidateProfiles, frequentCoauthorKeys, listsAuthor } from './coauthors.ts';
 import { buildHead, canonicalUrl, injectHead, markNoindex, slugToName } from './head.ts';
 import { buildPageHead } from './pages.ts';
-import { answerAgent, classifyRoute, wantsHead, wantsText } from './routes.ts';
+import { answerAgent, cardThemeFrom, classifyRoute, reviewYearFrom, wantsHead, wantsText } from './routes.ts';
 import type { ProfileTarget } from './routes.ts';
 import {
   fetchAuthorStrings, fetchClaimByAuthor, fetchClaimBySlug, fetchProfileIndex, fetchScholarData, logAgentFetch,
@@ -123,6 +123,7 @@ export default async function handler(req: Request, context: Context): Promise<R
   const { authorId, claim, data } = resolved;
   const isSearch = wantsText(userAgent);
   const coauthors = isSearch && data ? await findCoauthorLinks(data, authorId).catch(() => []) : [];
+  const reviewYear = reviewYearFrom(url.searchParams);
   const { tags, title } = buildHead({
     data: data || {},
     authorId,
@@ -131,6 +132,7 @@ export default async function handler(req: Request, context: Context): Promise<R
     // (stored display name, else the name-derived slug).
     fallbackName: claim ? claim.displayName?.trim() || slugToName(claim.slug) : null,
     colleagues: coauthors.map((c) => c.url),
+    review: reviewYear ? { year: reviewYear, theme: cardThemeFrom(url.searchParams) } : null,
   });
   const body = isSearch && data ? buildBody(data, authorId, coauthors) : '';
 

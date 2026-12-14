@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Share2, Check, Code, Download, ExternalLink, BadgeCheck, Link, FileText, Mail, Loader2, Sparkles } from 'lucide-react';
+import { Share2, Check, Code, Download, ExternalLink, BadgeCheck, Link, FileText, Mail, Loader2, Gift } from 'lucide-react';
 import { useFocusTrap } from '../hooks/useFocusTrap';
 import { trackEvent } from '../lib/analytics';
 import { OrcidIcon } from './OrcidIcon';
@@ -155,7 +155,7 @@ export function ProfileActions({
         title="A shareable one-page card of this year's research, for LinkedIn, X, Bluesky or Threads"
         className="inline-flex items-center gap-1.5 text-xs font-medium text-[#1f5c5c] dark:text-[#5bbdbd] hover:text-[#143f3f] bg-[#eaf4f4] dark:bg-[#2d7d7d]/20 hover:bg-[#d5ecec] dark:hover:bg-[#2d7d7d]/30 px-3 py-3 sm:py-1 rounded-full transition-colors"
       >
-        <Sparkles className="h-3 w-3" aria-hidden="true" />
+        <Gift className="h-3 w-3" aria-hidden="true" />
         Year in review
       </button>
       <button

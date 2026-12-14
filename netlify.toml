@@ -30,6 +30,14 @@
     "netlify/functions/og-image/fonts/*.ttf",
   ]
 
+# Year-in-review share card (og:image for ?review=YYYY links): same renderer
+# and fonts as og-image, read from og-image's folder.
+[functions.yir-image]
+  included_files = [
+    "node_modules/@resvg/resvg-wasm/index_bg.wasm",
+    "netlify/functions/og-image/fonts/*.ttf",
+  ]
+
 # The sitemap lists the static guides from their generated manifest.
 [functions.sitemap]
   included_files = ["public/guides/manifest.json"]
@@ -42,7 +50,7 @@
   path = "/*"
   function = "og-meta"
   excludedPath = [
-    "/assets/*", "/fonts/*", "/guides/*", "/api/*", "/badge/*", "/.netlify/*",
+    "/assets/*", "/fonts/*", "/guides/*", "/api/*", "/badge/*", "/og/*", "/.netlify/*",
     "/sitemap.xml", "/robots.txt",
     "/*.js", "/*.css", "/*.png", "/*.jpg", "/*.svg", "/*.ico", "/*.json",
     "/*.txt", "/*.xml", "/*.woff2", "/*.webmanifest", "/*.map", "/*.html",

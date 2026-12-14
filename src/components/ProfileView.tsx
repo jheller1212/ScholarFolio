@@ -1,7 +1,8 @@
-import React, { useState, useEffect, lazy, Suspense } from 'react';
-import { Search, ArrowLeft, BookOpen, Users, LineChart, Network, BarChart as ChartBar, User, Unlock, BadgeCheck, Globe, FileText, MessageSquare, MapPin, AlertTriangle } from 'lucide-react';
+import React, { useState, useEffect, useMemo, lazy, Suspense } from 'react';
+import { Search, ArrowLeft, BookOpen, Users, LineChart, Network, BarChart as ChartBar, User, Unlock, BadgeCheck, Globe, FileText, MessageSquare, MapPin, AlertTriangle, Gift } from 'lucide-react';
 import { EmbedModal } from './EmbedModal';
 import { YearInReviewModal } from './YearInReviewModal';
+import { YearInReviewBanner } from './yearInReview/YearInReviewBanner';
 import { fetchProfileDataAsOf } from '../services/profile-freshness';
 import { ClaimProfileModal } from './ClaimProfileModal';
 import { ClaimProfileBar } from './ClaimProfileBar';
@@ -23,6 +24,7 @@ const CitationNetwork = lazy(() => import('./CitationNetwork').then(m => ({ defa
 const CoAuthorMap = lazy(() => import('./CoAuthorMap').then(m => ({ default: m.CoAuthorMap })));
 const OpenScienceTab = lazy(() => import('./OpenScienceTab').then(m => ({ default: m.OpenScienceTab })));
 const NarrativeCvTab = lazy(() => import('./NarrativeCvTab').then(m => ({ default: m.NarrativeCvTab })));
+const UnwrappedStory = lazy(() => import('./yearInReview/UnwrappedStory').then(m => ({ default: m.UnwrappedStory })));
 import { Logo } from './Logo';
 import { useAuth } from '../contexts/AuthContext';
 import { readCvPreset, clearCvTabPreset } from '../lib/cvPreset';
@@ -36,6 +38,11 @@ import { FeedbackModal } from './FeedbackModal';
 import { FeedbackPromptBanner } from './FeedbackPromptBanner';
 import { trackProfileView } from '../services/profile-views';
 import { useProfileViewEvent } from '../hooks/useProfileViewEvent';
+import { availableReviewYears, computeYearInReview } from '../lib/yearInReview/compute';
+import { clearReviewAutoplay, peekReviewAutoplay, reviewYearFromSearch, setHideParam, setReviewParam } from '../lib/yearInReview/autoplay';
+import { parseHidden, serializeHidden, type StorySlideId } from '../lib/yearInReview/slides';
+import { isCardTheme, readSavedTheme, saveTheme } from '../lib/yearInReview/storyTheme';
+import type { CardTheme } from '../lib/yearInReview/card';
 import packageJson from '../../package.json';
 
 interface ProfileViewProps {
@@ -78,11 +85,25 @@ export function ProfileView({
   useEffect(() => { clearCvTabPreset(); }, []);
   const [imgError, setImgError] = useState(false);
   const [showEmbed, setShowEmbed] = useState(false);
-  // ?review=2026 (from a shared card) opens the year-in-review straight away.
-  const [yearInReview, setYearInReview] = useState<{ open: boolean; year?: number }>(() => {
-    const y = Number(new URLSearchParams(window.location.search).get('review'));
-    return y >= 2000 && y <= new Date().getFullYear() ? { open: true, year: y } : { open: false };
+  // Year in review: the static card editor (modal) and the animated story.
+  // ?review=2026 (from a shared card) or the landing page's year-in-review
+  // search plays the story straight away; "Skip to card" opens the modal.
+  const [yearInReview, setYearInReview] = useState<{ open: boolean; year?: number }>({ open: false });
+  const [story, setStory] = useState<{ open: boolean; year?: number }>(() => {
+    const y = reviewYearFromSearch(window.location.search) ?? peekReviewAutoplay();
+    return y ? { open: true, year: y } : { open: false };
   });
+  useEffect(() => { clearReviewAutoplay(); }, []);
+  // A shared link carries the sharer's theme (?theme=vivid); otherwise the
+  // visitor's own last choice.
+  const [yirTheme, setYirTheme] = useState<CardTheme>(() => {
+    const fromLink = new URLSearchParams(window.location.search).get('theme');
+    return isCardTheme(fromLink) ? fromLink : readSavedTheme();
+  });
+  const changeYirTheme = (t: CardTheme) => { setYirTheme(t); saveTheme(t); };
+  // Slides left out of the story/card/video; a shared link carries ?hide=.
+  const [yirHidden, setYirHidden] = useState<StorySlideId[]>(() => parseHidden(window.location.search));
+  const changeYirHidden = (h: StorySlideId[]) => { setYirHidden(h); setHideParam(serializeHidden(h)); };
   const [dataAsOf, setDataAsOf] = useState<Date | null>(null);
   const [showClaimModal, setShowClaimModal] = useState(false);
   const [showSearchModal, setShowSearchModal] = useState(false);
@@ -121,14 +142,27 @@ export function ProfileView({
   // OpenAlex ("openalex:<id>"). ORCID verification makes claiming safe for both.
   const claimAuthorId = isOpenAlexProfile ? rawUserId : scholarId;
 
+  const reviewYears = useMemo(() => (data ? availableReviewYears(data) : [new Date().getFullYear()]), [data]);
+  const storyYear = story.year && reviewYears.includes(story.year) ? story.year : reviewYears[0];
+  const storyReview = useMemo(() => (data && story.open ? computeYearInReview(data, storyYear) : null), [data, story.open, storyYear]);
+  const anyReviewOpen = story.open || yearInReview.open;
+
+  // Keep ?review=YYYY in the address bar while the story plays, so the page
+  // can be shared or reloaded mid-story; drop it once everything is closed.
+  useEffect(() => {
+    if (!data) return;
+    if (story.open) setReviewParam(storyYear);
+    else if (!yearInReview.open) setReviewParam(null);
+  }, [data, story.open, storyYear, yearInReview.open]);
+
   // Date the profile data was fetched, for the year-in-review card footer.
   useEffect(() => {
-    if (!yearInReview.open) return;
+    if (!anyReviewOpen) return;
     if (data?.cacheStatus === 'miss' || isOpenAlexProfile || !scholarId) { setDataAsOf(new Date()); return; }
     let cancelled = false;
     fetchProfileDataAsOf(scholarId).then(d => { if (!cancelled) setDataAsOf(d ?? new Date()); });
     return () => { cancelled = true; };
-  }, [yearInReview.open, data?.cacheStatus, isOpenAlexProfile, scholarId]);
+  }, [anyReviewOpen, data?.cacheStatus, isOpenAlexProfile, scholarId]);
 
   // Check if this profile has been claimed
   useEffect(() => {
@@ -214,6 +248,14 @@ export function ProfileView({
 
   if (!data) return null;
 
+  const reviewProfileUrl = claimedSlug
+    ? `https://scholarfolio.org/${claimedSlug}`
+    : isOpenAlexProfile
+      ? `https://scholarfolio.org/scholar/${encodeURIComponent(claimAuthorId)}`
+      : `https://scholarfolio.org/scholar/${encodeURIComponent(scholarId)}`;
+  const reviewSourceName = isOpenAlexProfile ? 'OpenAlex' : 'Google Scholar';
+  const reviewSourceLabel = `Data: ${reviewSourceName}${dataAsOf ? `, ${dataAsOf.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}` : ''}`;
+
   return (
     <div className="min-h-screen mesh-bg overflow-x-hidden">
       {/* Header */}
@@ -235,6 +277,16 @@ export function ProfileView({
                 v{packageJson.version.replace('-beta', '')} <span className="text-[8px] opacity-60">beta</span>
               </span>
             </div>
+
+            <button
+              type="button"
+              onClick={() => setStory({ open: true })}
+              aria-label={`${reviewYears[0]} in review`}
+              className="nav-link inline-flex min-h-[40px] min-w-[40px] items-center justify-center gap-1.5 rounded-lg px-2 text-xs font-semibold text-[#1f5c5c] dark:text-[#5bbdbd] hover:bg-[#eaf4f4] dark:hover:bg-[#2d7d7d]/20 sm:min-h-0 sm:py-1.5"
+            >
+              <Gift className="h-4 w-4" aria-hidden="true" />
+              <span className="hidden sm:inline">{reviewYears[0]} in review</span>
+            </button>
 
             <div className="flex-1 max-w-xs ml-auto">
               <form onSubmit={(e) => { e.preventDefault(); if (headerSearchQuery.trim().length >= 2) { setShowSearchModal(true); } }} className="relative">
@@ -263,6 +315,7 @@ export function ProfileView({
 
       <main className="max-w-7xl mx-auto px-4 py-6">
         <ClaimProfileBar authorId={scholarId} authorName={data.name} onOpenClaim={() => setShowClaimModal(true)} />
+        <YearInReviewBanner name={data.name} year={reviewYears[0]} onPlay={() => setStory({ open: true, year: reviewYears[0] })} />
         {/* Profile summary card */}
         <div className="bg-white dark:bg-slate-800 rounded-2xl border border-gray-100 dark:border-slate-700 shadow-card p-4 sm:p-6 mb-6">
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 md:gap-6">
@@ -340,7 +393,7 @@ export function ProfileView({
               claimedVerified={claimedVerified}
               prefetchedGeo={prefetchedGeo}
               onEmbed={() => setShowEmbed(true)}
-              onYearInReview={() => setYearInReview({ open: true })}
+              onYearInReview={() => setStory({ open: true })}
               onClaim={() => setShowClaimModal(true)}
               onCorrect={() => setShowCorrectModal(true)}
             />
@@ -468,14 +521,41 @@ export function ProfileView({
           onClose={() => setYearInReview({ open: false })}
           author={data}
           initialYear={yearInReview.year}
-          sourceName={isOpenAlexProfile ? 'OpenAlex' : 'Google Scholar'}
+          sourceName={reviewSourceName}
           dataAsOf={dataAsOf}
-          profileUrl={claimedSlug
-            ? `https://scholarfolio.org/${claimedSlug}`
-            : isOpenAlexProfile
-              ? `https://scholarfolio.org/scholar/${encodeURIComponent(claimAuthorId)}`
-              : `https://scholarfolio.org/scholar/${encodeURIComponent(scholarId)}`}
+          profileUrl={reviewProfileUrl}
+          theme={yirTheme}
+          onThemeChange={changeYirTheme}
+          onPlay={year => { setYearInReview({ open: false }); setStory({ open: true, year }); }}
+          hidden={yirHidden}
         />
+      )}
+
+      {story.open && storyReview && (
+        <Suspense fallback={null}>
+          <UnwrappedStory
+            review={storyReview}
+            profileUrl={reviewProfileUrl}
+            sourceLabel={reviewSourceLabel}
+            theme={yirTheme}
+            onThemeChange={changeYirTheme}
+            onClose={() => setStory({ open: false })}
+            onSkipToCard={() => { setStory({ open: false }); setYearInReview({ open: true, year: storyYear }); }}
+            hidden={yirHidden}
+            onHiddenChange={changeYirHidden}
+            isOwner={claimedSlug ? claimedByCurrentUser : null}
+            onUnwrapOwn={() => {
+              setStory({ open: false });
+              onReset();
+              // The landing page's year-in-review block takes it from there.
+              setTimeout(() => {
+                const block = document.getElementById('year-in-review');
+                block?.scrollIntoView({ block: 'start' });
+                block?.querySelector<HTMLInputElement>('input')?.focus();
+              }, 150);
+            }}
+          />
+        </Suspense>
       )}
 
       {showClaimModal && claimAuthorId && data && (

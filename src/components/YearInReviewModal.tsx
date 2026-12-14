@@ -1,13 +1,16 @@
 import { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { X, Download, Share2, Copy, Check, Loader2, Sparkles } from 'lucide-react';
+import { X, Download, Share2, Copy, Check, Loader2, Gift, Play } from 'lucide-react';
 import type { Author } from '../types/scholar';
 import { availableReviewYears, buildCaption, computeYearInReview, type CaptionOptions } from '../lib/yearInReview/compute';
-import { CARD_SIZES, renderYearCardSvg, type CardFormat } from '../lib/yearInReview/card';
-import { cardFileName, downloadBlob, embeddedFontCss, renderYearCardPng, shareCardNatively } from '../lib/yearInReview/export';
+import { CARD_SIZES, renderYearCardSvg, type CardFormat, type CardTheme } from '../lib/yearInReview/card';
+import { cardFileName, downloadBlob, embeddedFontCss, renderYearCardPng } from '../lib/yearInReview/export';
+import { shareYearInReview, type SharePlatform, type ShareResult } from '../lib/yearInReview/share';
 import { useFocusTrap } from '../hooks/useFocusTrap';
 import { trackEvent } from '../lib/analytics';
 import { yearInReviewLink } from '../lib/yearInReview/links';
+import { ThemePicker } from './yearInReview/ThemePicker';
+import { maskReview, type StorySlideId } from '../lib/yearInReview/slides';
 
 interface YearInReviewModalProps {
   isOpen: boolean;
@@ -21,6 +24,14 @@ interface YearInReviewModalProps {
   dataAsOf?: Date | null;
   /** Year to open on (from a shared ?review=YYYY link). */
   initialYear?: number;
+  /** Card theme for the preview, the PNG and the shared link's preview. */
+  theme?: CardTheme;
+  /** Called when the visitor picks a theme; without it the choice stays local. */
+  onThemeChange?: (theme: CardTheme) => void;
+  /** Opens the animated story for the selected year. */
+  onPlay?: (year: number) => void;
+  /** Story slides the researcher left out; their facts leave the card too. */
+  hidden?: StorySlideId[];
 }
 
 type Platform = NonNullable<CaptionOptions['platform']>;
@@ -31,12 +42,19 @@ const FORMATS: Array<{ id: CardFormat; label: string; hint: string }> = [
   { id: 'story', label: 'Story', hint: 'Instagram and LinkedIn stories' },
 ];
 
-const PLATFORMS: Array<{ id: Platform; label: string; intent?: (text: string, url: string) => string }> = [
-  { id: 'linkedin', label: 'LinkedIn', intent: (_t, url) => `https://www.linkedin.com/sharing/share-offsite/?url=${encodeURIComponent(url)}` },
-  { id: 'x', label: 'X', intent: (text) => `https://twitter.com/intent/tweet?text=${encodeURIComponent(text)}` },
-  { id: 'bluesky', label: 'Bluesky', intent: (text) => `https://bsky.app/intent/compose?text=${encodeURIComponent(text)}` },
-  { id: 'threads', label: 'Threads', intent: (text) => `https://www.threads.net/intent/post?text=${encodeURIComponent(text)}` },
+const PLATFORMS: Array<{ id: SharePlatform; label: string }> = [
+  { id: 'linkedin', label: 'LinkedIn' },
+  { id: 'x', label: 'X' },
+  { id: 'bluesky', label: 'Bluesky' },
+  { id: 'threads', label: 'Threads' },
 ];
+
+function shareMessage(r: ShareResult): string {
+  if (r.imageCopied) return 'Card copied. Paste it into your post with Ctrl+V / Cmd+V.';
+  if (r.imageDownloaded) return 'Card downloaded, attach it to your post.';
+  if (r.method === 'native') return 'Card handed to your share sheet.';
+  return 'Composer opened. Download the card and attach it to your post.';
+}
 
 function formatDate(d: Date): string {
   return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
@@ -48,7 +66,10 @@ function formatDate(d: Date): string {
  * is already on screen. Honest by construction: every number on the card is
  * also on the profile page, labelled with its source and date.
  */
-export function YearInReviewModal({ isOpen, onClose, author, profileUrl, sourceName, dataAsOf, initialYear }: YearInReviewModalProps) {
+export function YearInReviewModal({ isOpen, onClose, author, profileUrl, sourceName, dataAsOf, initialYear, theme: themeProp = 'dark', onThemeChange, onPlay, hidden }: YearInReviewModalProps) {
+  const [localTheme, setLocalTheme] = useState<CardTheme>(themeProp);
+  const theme = onThemeChange ? themeProp : localTheme;
+  const pickTheme = (t: CardTheme) => { setLocalTheme(t); onThemeChange?.(t); };
   const years = useMemo(() => availableReviewYears(author), [author]);
   const [year, setYear] = useState<number>(initialYear && years.includes(initialYear) ? initialYear : years[0]);
   const [format, setFormat] = useState<CardFormat>('square');
@@ -57,15 +78,16 @@ export function YearInReviewModal({ isOpen, onClose, author, profileUrl, sourceN
   const [busy, setBusy] = useState<'download' | 'share' | null>(null);
   const [copied, setCopied] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
   const trapRef = useFocusTrap<HTMLDivElement>(onClose, isOpen);
 
-  const review = useMemo(() => computeYearInReview(author, year), [author, year]);
+  const review = useMemo(() => maskReview(computeYearInReview(author, year), hidden ?? []), [author, year, hidden]);
   const urlLabel = profileUrl.replace(/^https?:\/\//, '').replace(/\/$/, '');
   const sourceLabel = `Data: ${sourceName}${dataAsOf ? `, ${formatDate(dataAsOf)}` : ''}`;
-  const linkFor = (source: Platform) => yearInReviewLink(profileUrl, year, source);
+  const linkFor = (source: Platform) => yearInReviewLink(profileUrl, year, source, theme);
   const caption = useMemo(
-    () => buildCaption(review, { profileUrl: yearInReviewLink(profileUrl, year, platform), platform }),
-    [review, profileUrl, year, platform]
+    () => buildCaption(review, { profileUrl: yearInReviewLink(profileUrl, year, platform, theme), platform }),
+    [review, profileUrl, year, platform, theme]
   );
 
   useEffect(() => {
@@ -78,15 +100,20 @@ export function YearInReviewModal({ isOpen, onClose, author, profileUrl, sourceN
   }, [isOpen]);
 
   const previewSvg = useMemo(
-    () => renderYearCardSvg(review, { format, sourceLabel, urlLabel, fontCss }),
-    [review, format, sourceLabel, urlLabel, fontCss]
+    () => renderYearCardSvg(review, { format, sourceLabel, urlLabel, theme, fontCss }),
+    [review, format, sourceLabel, urlLabel, theme, fontCss]
   );
   const previewSrc = useMemo(() => `data:image/svg+xml;charset=utf-8,${encodeURIComponent(previewSvg)}`, [previewSvg]);
   const { width, height } = CARD_SIZES[format];
 
   if (!isOpen) return null;
 
-  const makePng = () => renderYearCardPng(review, { format, sourceLabel, urlLabel });
+  const makePng = () => renderYearCardPng(review, { format, sourceLabel, urlLabel, theme });
+
+  const showToast = (message: string) => {
+    setToast(message);
+    setTimeout(() => setToast(t => (t === message ? null : t)), 6000);
+  };
 
   const handleDownload = async () => {
     setBusy('download');
@@ -102,14 +129,17 @@ export function YearInReviewModal({ isOpen, onClose, author, profileUrl, sourceN
     }
   };
 
+  // Not async before the share call: the share sheet, clipboard and popup all
+  // need the click's user activation.
   const handleNativeShare = async () => {
     setBusy('share');
     setError(null);
     try {
-      const blob = await makePng();
-      const shared = await shareCardNatively(blob, cardFileName(review, format), caption);
-      if (!shared) downloadBlob(blob, cardFileName(review, format));
-      trackEvent('year_in_review_share', { year, format, channel: shared ? 'native' : 'download' });
+      const result = await shareYearInReview({
+        platform: 'native', caption, url: linkFor(platform), png: makePng, fileName: cardFileName(review, format),
+      });
+      showToast(shareMessage(result));
+      trackEvent('year_in_review_share', { year, format, theme, channel: result.imageDownloaded ? 'download' : 'native' });
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not share the image.');
     } finally {
@@ -128,11 +158,22 @@ export function YearInReviewModal({ isOpen, onClose, author, profileUrl, sourceN
     }
   };
 
-  const openIntent = (p: typeof PLATFORMS[number]) => {
-    if (!p.intent) return;
-    trackEvent('year_in_review_share', { year, format, channel: p.id });
+  const handlePost = async (p: typeof PLATFORMS[number]) => {
+    setError(null);
     const url = linkFor(p.id);
-    window.open(p.intent(buildCaption(review, { profileUrl: url, platform: p.id }), url), '_blank', 'noopener,noreferrer,width=640,height=560');
+    try {
+      const result = await shareYearInReview({
+        platform: p.id,
+        caption: buildCaption(review, { profileUrl: url, platform: p.id }),
+        url,
+        png: makePng,
+        fileName: cardFileName(review, format),
+      });
+      showToast(shareMessage(result));
+      trackEvent('year_in_review_share', { year, format, theme, channel: p.id, method: result.method, image: result.imageCopied ? 'clipboard' : result.imageDownloaded ? 'download' : 'none' });
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not open the post composer.');
+    }
   };
 
   const canNativeShare = typeof navigator !== 'undefined' && 'share' in navigator && 'canShare' in navigator;
@@ -150,7 +191,7 @@ export function YearInReviewModal({ isOpen, onClose, author, profileUrl, sourceN
         <div className="flex items-start justify-between gap-4 p-5 border-b border-gray-100 dark:border-slate-800">
           <div>
             <h2 id="yir-title" className="flex items-center gap-2 text-lg font-semibold text-gray-900 dark:text-white">
-              <Sparkles className="h-5 w-5 text-[#2d7d7d]" aria-hidden="true" />
+              <Gift className="h-5 w-5 text-[#2d7d7d]" aria-hidden="true" />
               {review.year} in review
             </h2>
             <p className="mt-1 text-sm text-gray-600 dark:text-gray-300">
@@ -173,6 +214,12 @@ export function YearInReviewModal({ isOpen, onClose, author, profileUrl, sourceN
           </div>
 
           <div className="space-y-5">
+            {onPlay && (
+              <button type="button" onClick={() => onPlay(year)} className="w-full inline-flex items-center justify-center gap-2 rounded-lg bg-gradient-to-r from-[#1f5c5c] to-[#3d9494] text-white px-4 py-2.5 text-sm font-semibold shadow-btn-lift hover:opacity-95 min-h-[44px]">
+                <Play className="h-4 w-4 fill-current" aria-hidden="true" />
+                Play your year
+              </button>
+            )}
             {years.length > 1 && (
               <div>
                 <label htmlFor="yir-year" className="block text-xs font-medium uppercase tracking-wide text-gray-500 dark:text-gray-400 mb-1">Year</label>
@@ -181,6 +228,11 @@ export function YearInReviewModal({ isOpen, onClose, author, profileUrl, sourceN
                 </select>
               </div>
             )}
+
+            <div>
+              <p className="text-xs font-medium uppercase tracking-wide text-gray-500 dark:text-gray-400 mb-1">Theme</p>
+              <ThemePicker value={theme} onChange={pickTheme} />
+            </div>
 
             <div>
               <p className="text-xs font-medium uppercase tracking-wide text-gray-500 dark:text-gray-400 mb-1">Format</p>
@@ -227,16 +279,17 @@ export function YearInReviewModal({ isOpen, onClose, author, profileUrl, sourceN
                   {copied ? 'Copied' : 'Copy caption'}
                 </button>
                 {PLATFORMS.map(p => (
-                  <button key={p.id} onClick={() => openIntent(p)} className="rounded-lg border border-gray-300 dark:border-slate-600 px-3 py-2 text-sm text-gray-800 dark:text-gray-100 hover:bg-gray-50 dark:hover:bg-slate-800 min-h-[40px]">
+                  <button key={p.id} onClick={() => handlePost(p)} className="rounded-lg border border-gray-300 dark:border-slate-600 px-3 py-2 text-sm text-gray-800 dark:text-gray-100 hover:bg-gray-50 dark:hover:bg-slate-800 min-h-[40px]">
                     Post on {p.label}
                   </button>
                 ))}
               </div>
               <p className="mt-2 text-xs text-gray-500 dark:text-gray-400">
-                Download the image first, then attach it to your post. The link in the caption opens this profile with the card.
+                Posting opens the composer with this caption and copies the card, ready to paste (or downloads it where copying images isn't supported). The link in the caption opens this profile with the card.
               </p>
             </div>
 
+            {toast && <p role="status" className="text-sm text-[#1f5c5c] dark:text-[#8fd3d3]">{toast}</p>}
             {error && <p role="alert" className="text-sm text-red-700 dark:text-red-300">{error}</p>}
           </div>
         </div>

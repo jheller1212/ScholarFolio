@@ -97,4 +97,25 @@ describe('og-meta handler', () => {
       expect(res.headers.get('x-robots-tag')).toBeNull();
     }
   });
+
+  it('unfurls a ?review=YYYY link as the year card for preview bots', async () => {
+    const year = new Date().getFullYear();
+    const LINKEDIN = 'LinkedInBot/1.0 (compatible; Mozilla/5.0; Apache-HttpClient +http://www.linkedin.com)';
+    const res = await get(`/jonas-heller?review=${year}&utm_source=linkedin`, LINKEDIN);
+    const html = await res.text();
+    expect(html).toContain(`<meta property="og:title" content="Jonas Heller's ${year} in research" />`);
+    expect(html).toContain(`https://scholarfolio.org/og/yir/${year}/JH0000000000.png`);
+    expect(html).toContain(`<meta property="og:url" content="https://scholarfolio.org/jonas-heller?review=${year}" />`);
+
+    const scholar = await (await get(`/scholar/NOSPtp8AAAAJ?review=${year}`, LINKEDIN)).text();
+    expect(scholar).toContain(`/og/yir/${year}/NOSPtp8AAAAJ.png`);
+  });
+
+  it('ignores an invalid review year and leaves humans alone', async () => {
+    const bad = await (await get('/jonas-heller?review=1999')).text();
+    expect(bad).not.toContain('/og/yir/');
+    expect(bad).toContain('Jonas Heller — ScholarFolio');
+    const human = await (await get(`/jonas-heller?review=${new Date().getFullYear()}`, BROWSER)).text();
+    expect(human).not.toContain('og:title');
+  });
 });

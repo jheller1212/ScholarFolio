@@ -18,7 +18,7 @@ export interface ScholarData {
   totalCitations?: number;
   hIndex?: number;
   imageUrl?: string;
-  metrics?: { i10Index?: number };
+  metrics?: { i10Index?: number; citationsPerYear?: Record<string, number> };
   topics?: Array<{ name?: string }>;
   publications?: Publication[];
   snapshotDate?: string; // ISO day the cached figures were fetched; derived, not stored in the payload

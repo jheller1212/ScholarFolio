@@ -75,6 +75,23 @@ export function classifyRoute(pathname: string, search: URLSearchParams): Route 
   return { kind: 'unknown' };
 }
 
+// ?review=YYYY on a profile link opens that year's "year in review" card; a
+// crawler gets the year card as the preview. Only plausible years count.
+export function reviewYearFrom(search: URLSearchParams, now: Date = new Date()): number | null {
+  const raw = search.get('review');
+  if (!raw || !/^\d{4}$/.test(raw)) return null;
+  const year = Number(raw);
+  return year >= 2000 && year <= now.getFullYear() ? year : null;
+}
+
+// Card themes the year-card image renders (src/lib/yearInReview/card.ts).
+const CARD_THEMES = new Set(['dark', 'light', 'vivid', 'sport']);
+
+export function cardThemeFrom(search: URLSearchParams): string | null {
+  const theme = search.get('theme');
+  return theme && CARD_THEMES.has(theme) ? theme : null;
+}
+
 // Social preview bots only read <head>, so they skip the body's extra lookups.
 const PREVIEW_AGENTS = [
   'facebookexternalhit', 'twitterbot', 'linkedinbot', 'slackbot', 'whatsapp', 'telegrambot', 'discordbot',

@@ -1,0 +1,271 @@
+import { describe, it, expect, beforeEach } from 'vitest';
+import { buildCaption, buildToneCaption, type YearInReview } from '../compute';
+import { applyHidden, buildStorySlides, exampleReview, firstName, maskReview, parseHidden, serializeHidden, type StorySlide } from '../slides';
+import { bigNumberCqw, growthLine, rateLine, slideCopy } from '../storyCopy';
+import {
+  buildTimeline,
+  countUpValue,
+  easeOutCubic,
+  entrance,
+  pickVideoFormat,
+  punchScale,
+  slideAt,
+  STORY_MAX_MS,
+  storySlideMs,
+  videoSlideMs,
+  VIDEO_SUMMARY_BONUS_MS,
+} from '../video';
+import { clearReviewAutoplay, peekReviewAutoplay, requestReviewAutoplay, reviewYearFromSearch } from '../autoplay';
+import { storySkin, suggestedTheme } from '../storyTheme';
+
+function review(over: Partial<YearInReview> = {}): YearInReview {
+  return { ...exampleReview(2026), ...over };
+}
+
+const ids = (r: YearInReview) => buildStorySlides(r).map(s => s.id);
+type Content = Exclude<StorySlide, { id: 'summary' }>;
+const slideOf = (r: YearInReview, id: StorySlide['id']) => buildStorySlides(r).find(x => x.id === id) as Content;
+const DEC14 = new Date(2026, 11, 14);
+
+describe('buildStorySlides', () => {
+  it('includes every slide when all data is present, intro first and summary last', () => {
+    expect(ids(review())).toEqual(['intro', 'published', 'total', 'citations', 'mostCited', 'coauthors', 'career', 'summary']);
+  });
+
+  it('skips slides whose data is missing or zero instead of showing 0', () => {
+    const empty = review({
+      publicationsThisYear: 0,
+      topVenue: null,
+      totalPublications: 0,
+      firstPublicationYear: null,
+      citationsThisYear: null,
+      citationsLastYear: null,
+      citationGrowthPct: null,
+      citationSeries: [],
+      mostCitedThisYear: null,
+      newCoAuthors: [],
+      coAuthorsThisYear: 0,
+      totalCitations: 0,
+      hIndex: 0,
+    });
+    expect(ids(empty)).toEqual(['intro', 'summary']);
+  });
+
+  it('skips the citations slide for zero citations and the paper slide for an uncited paper', () => {
+    const base = exampleReview(2026).mostCitedThisYear;
+    const r = review({ citationsThisYear: 0, mostCitedThisYear: base ? { ...base, citations: 0 } : null });
+    expect(ids(r)).not.toContain('citations');
+    expect(ids(r)).not.toContain('mostCited');
+  });
+
+  it('falls back to all co-authors when there are no first-time ones, with no names', () => {
+    expect(slideOf(review({ newCoAuthors: [], coAuthorsThisYear: 5 }), 'coauthors')).toMatchObject({ count: 5, firstTime: false, names: [] });
+  });
+
+  it('shows at most three first-time co-author names', () => {
+    expect(slideOf(review({ newCoAuthors: ['A', 'B', 'C', 'D'] }), 'coauthors')).toMatchObject({ count: 4, names: ['A', 'B', 'C'] });
+  });
+
+  it('adds one milestone badge right after the intro', () => {
+    const slides = buildStorySlides(review({ firsts: ['first-paper', 'first-citations'] }));
+    expect(slides.map(x => x.id).slice(0, 3)).toEqual(['intro', 'milestone', 'published']);
+    expect(slides.filter(x => x.id === 'milestone')).toHaveLength(1);
+  });
+});
+
+describe('story copy', () => {
+  it('speaks in second person with one punchline and one number per slide', () => {
+    const r = review();
+    expect(slideCopy(slideOf(r, 'intro'), DEC14)).toMatchObject({ pre: 'Dr. A. Researcher, your', valueText: '2026', post: 'in research is ready.' });
+    expect(slideCopy(slideOf(r, 'published'), DEC14)).toMatchObject({ pre: 'You shipped', value: 4, post: 'new papers.' });
+    expect(slideCopy(slideOf(r, 'total'), DEC14)).toMatchObject({ pre: "That's", value: 38, post: 'papers since 2014.', sub: "Who's counting? (We are.)" });
+    expect(slideCopy(slideOf(r, 'mostCited'), DEC14)).toMatchObject({ pre: 'Your 2026 hit:', valuePrefix: 'cited', value: 23, post: 'times.' });
+    expect(slideCopy(slideOf(r, 'career'), DEC14)).toMatchObject({ pre: 'All-time:', value: 1284, stat: { value: 17, label: 'h-index' }, sub: 'Context, not verdict.' });
+    expect(slideCopy(slideOf(review({ firsts: ['first-paper'] }), 'milestone'), DEC14)).toMatchObject({ pre: 'New badge:', valueText: '1st', post: 'Your first paper.' });
+  });
+
+  it('handles singulars', () => {
+    const r = review({ publicationsThisYear: 1, newCoAuthors: ['M. Okafor'] });
+    expect(slideCopy(slideOf(r, 'published'), DEC14).post).toBe('new paper.');
+    expect(slideCopy(slideOf(r, 'coauthors'), DEC14)).toMatchObject({ pre: 'You made', value: 1, post: 'new co-author friend.' });
+    expect(slideCopy(slideOf(review(), 'coauthors'), DEC14)).toMatchObject({ pre: 'You teamed up with', post: 'new co-authors.' });
+  });
+
+  it('turns citations into a per-day rate, "so far" while the year runs, Christmas only once it happened', () => {
+    const c = slideCopy(slideOf(review({ citationsThisYear: 919 }), 'citations'), DEC14);
+    expect(c.post).toContain('so far');
+    expect(c.sub).toBe("That's 2.6 a day.");
+    expect(rateLine(919, 2025, false, DEC14)).toBe("That's 2.5 a day. Even on Christmas.");
+    expect(rateLine(20, 2025, false, DEC14)).toBe("That's about one every 18 days.");
+    expect(rateLine(100, 2025, false, DEC14)).toBe("That's about 2 a week.");
+  });
+
+  it('never shames a down year', () => {
+    expect(growthLine(24, false)).toBe('Up 24% on last year.');
+    expect(growthLine(-40, false)).toBe('Fewer than last year. Research has seasons.');
+    expect(growthLine(-40, true)).toContain('so far');
+    expect(growthLine(1, false)).toBe('About the same as last year.');
+    expect(growthLine(null, false)).toBeNull();
+  });
+
+  it('avoids AI cliches and em dashes in every line', () => {
+    const r = review({ firsts: ['first-solo'] });
+    const text = buildStorySlides(r)
+      .filter((x): x is Content => x.id !== 'summary')
+      .map(x => JSON.stringify(slideCopy(x, DEC14)))
+      .join(' ');
+    expect(text).not.toMatch(/—|unlock|journey|dive in|elevate|let's unwrap/i);
+  });
+
+  it('sizes big numbers to fit: one digit fills the screen, long numbers shrink', () => {
+    expect(bigNumberCqw('3')).toBe(92);
+    expect(bigNumberCqw('919')).toBeLessThan(60);
+    expect(bigNumberCqw('1,284')).toBeLessThan(bigNumberCqw('919'));
+    expect(bigNumberCqw('23', 'large')).toBeLessThanOrEqual(30);
+  });
+});
+
+describe('hidden slides', () => {
+  it('round-trips through the URL and ignores unknown ids', () => {
+    expect(parseHidden('?review=2026&hide=career,bogus,citations')).toEqual(['career', 'citations']);
+    expect(serializeHidden(['career', 'citations'])).toBe('citations,career');
+    expect(parseHidden('?review=2026')).toEqual([]);
+  });
+
+  it('drops hidden slides from the story but never the intro or summary', () => {
+    expect(applyHidden(buildStorySlides(review()), ['citations', 'career']).map(x => x.id))
+      .toEqual(['intro', 'published', 'total', 'mostCited', 'coauthors', 'summary']);
+  });
+
+  it('removes hidden facts from the card highlights and citations from its stats', () => {
+    const masked = maskReview(review(), ['citations', 'mostCited']);
+    expect(masked.citationsThisYear).toBeNull();
+    expect(masked.citationSeries).toEqual([]);
+    expect(masked.highlights.join(' ')).not.toMatch(/citations received|Most cited/);
+    expect(maskReview(review(), ['published']).highlights.join(' ')).not.toMatch(/new publications|No new publications/);
+  });
+});
+
+describe('caption tones', () => {
+  const r = review({ firsts: ['first-solo'] });
+  const url = 'https://scholarfolio.org/a-researcher?review=2026';
+  it('grateful thanks people, wry is self-deprecating, milestone leads with firsts', () => {
+    expect(buildToneCaption(r, { profileUrl: url, tone: 'grateful' })).toMatch(/Thank you to my co-authors/);
+    expect(buildToneCaption(r, { profileUrl: url, tone: 'wry' })).toContain('Reviewer 2');
+    expect(buildToneCaption(r, { profileUrl: url, tone: 'milestone' })).toContain('my first solo paper');
+  });
+  it('keeps hashtags to two, LinkedIn only, no emoji or hype words, X under 280', () => {
+    for (const tone of ['grateful', 'wry', 'milestone'] as const) {
+      const li = buildCaption(r, { profileUrl: url, platform: 'linkedin', tone });
+      expect((li.match(/#/g) ?? []).length).toBeLessThanOrEqual(2);
+      const bs = buildCaption(r, { profileUrl: url, platform: 'bluesky', tone });
+      expect(bs).not.toContain('#');
+      const x = buildCaption({ ...r, newCoAuthors: ['A very long co-author name indeed', 'Another very long co-author name'] }, { profileUrl: url, platform: 'x', tone });
+      expect(x.length).toBeLessThanOrEqual(280);
+      for (const t of [li, bs, x]) expect(t).not.toMatch(/—|thrilled|excited to announce|\u{1F680}|✨/iu);
+    }
+  });
+  it('suggests a theme per platform', () => {
+    expect(suggestedTheme('linkedin')).toBe('light');
+    expect(suggestedTheme('bluesky')).toBe('vivid');
+    expect(suggestedTheme('x')).toBeNull();
+  });
+});
+
+describe('firstName', () => {
+  it('skips titles and initials', () => {
+    expect(firstName('Prof. Jonas Heller')).toBe('Jonas');
+    expect(firstName('Dr. A. Researcher')).toBe('Dr. A. Researcher');
+    expect(firstName('Ada Lovelace')).toBe('Ada');
+  });
+});
+
+describe('timing: hard 30 s cap', () => {
+  const maxSlides = buildStorySlides(review({ firsts: ['first-paper'] }));
+  it('the maximum slide set has nine slides', () => expect(maxSlides).toHaveLength(9));
+
+  it('keeps the on-screen story, outro included, within 30 s', () => {
+    for (let n = 1; n <= 12; n++) {
+      expect(storySlideMs(n) * n).toBeLessThanOrEqual(STORY_MAX_MS);
+      expect(storySlideMs(n)).toBeLessThanOrEqual(4000);
+    }
+    expect(storySlideMs(maxSlides.length) * maxSlides.length).toBeLessThanOrEqual(30000);
+  });
+
+  it('keeps the video within 30 s for the maximum slide set, outro held longer', () => {
+    const tl = buildTimeline(maxSlides);
+    expect(tl.totalMs).toBeLessThanOrEqual(30000);
+    expect(tl.totalMs).toBeGreaterThanOrEqual(20000);
+    const last = tl.entries[tl.entries.length - 1];
+    expect(last.duration).toBe(tl.entries[0].duration + VIDEO_SUMMARY_BONUS_MS);
+    expect(last.start + last.duration).toBe(tl.totalMs);
+    for (let n = 1; n <= 9; n++) expect(videoSlideMs(n) * n + VIDEO_SUMMARY_BONUS_MS).toBeLessThanOrEqual(30000);
+  });
+
+  it('finds the slide on screen at a time', () => {
+    const tl = buildTimeline(buildStorySlides(review()), 1000);
+    expect(slideAt(tl, 0)).toEqual({ index: 0, local: 0 });
+    expect(slideAt(tl, 1500)).toEqual({ index: 1, local: 500 });
+    expect(slideAt(tl, 999999).index).toBe(7);
+  });
+});
+
+describe('count-up and punch-in', () => {
+  it('eases out and ends exactly on the target', () => {
+    expect(easeOutCubic(0)).toBe(0);
+    expect(easeOutCubic(1)).toBe(1);
+    expect(easeOutCubic(0.5)).toBeGreaterThan(0.5);
+    expect(countUpValue(196, 0)).toBe(0);
+    expect(countUpValue(196, 600, 1200)).toBe(Math.round(196 * easeOutCubic(0.5)));
+    expect(countUpValue(196, 1200, 1200)).toBe(196);
+    expect(countUpValue(196, 5000)).toBe(196);
+  });
+  it('punches in 0.6 -> 1.05 -> 1', () => {
+    expect(punchScale(0)).toBeCloseTo(0.6);
+    expect(punchScale(0.55)).toBeCloseTo(1.05);
+    expect(punchScale(1)).toBeCloseTo(1);
+  });
+  it('entrance waits for its delay', () => {
+    expect(entrance(100, 300)).toBe(0);
+    expect(entrance(2000, 300)).toBe(1);
+  });
+});
+
+describe('pickVideoFormat', () => {
+  it('prefers MP4 when supported (LinkedIn and X need it)', () => {
+    expect(pickVideoFormat(t => t.startsWith('video/mp4') || t.startsWith('video/webm'))?.ext).toBe('mp4');
+  });
+  it('falls back to WebM', () => {
+    expect(pickVideoFormat(t => t === 'video/webm;codecs=vp9')).toEqual({ mimeType: 'video/webm;codecs=vp9', ext: 'webm' });
+  });
+  it('returns null when nothing records, and survives throwing checks', () => {
+    expect(pickVideoFormat(() => false)).toBeNull();
+    expect(pickVideoFormat(() => { throw new Error('nope'); })).toBeNull();
+  });
+});
+
+describe('story skins', () => {
+  it('every slide gets its own colour block; vivid also changes the background', () => {
+    expect(storySkin('vivid', 0).bg).not.toEqual(storySkin('vivid', 1).bg);
+    expect(storySkin('dark', 0).block).not.toEqual(storySkin('dark', 1).block);
+    expect(storySkin('dark', 0).bg).toEqual(storySkin('dark', 3).bg);
+    expect(storySkin('sport', 2).grid).toBe(true);
+  });
+});
+
+describe('autoplay hand-off', () => {
+  beforeEach(() => sessionStorage.clear());
+  it('reads ?review=YYYY only for plausible years', () => {
+    expect(reviewYearFromSearch('?review=2026', 2026)).toBe(2026);
+    expect(reviewYearFromSearch('?review=2030', 2026)).toBeNull();
+    expect(reviewYearFromSearch('?review=abc', 2026)).toBeNull();
+    expect(reviewYearFromSearch('', 2026)).toBeNull();
+  });
+  it('passes a year from the landing page to the profile, and expires', () => {
+    requestReviewAutoplay(2026);
+    expect(peekReviewAutoplay()).toBe(2026);
+    expect(peekReviewAutoplay(Date.now() + 10 * 60 * 1000)).toBeNull();
+    clearReviewAutoplay();
+    expect(peekReviewAutoplay()).toBeNull();
+  });
+});

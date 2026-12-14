@@ -15,7 +15,7 @@ export interface CardSource {
   claim: { slug: string; display_name: string | null } | null;
 }
 
-async function rest<T>(query: string): Promise<T[] | null> {
+export async function rest<T>(query: string): Promise<T[] | null> {
   const res = await fetch(`${SUPABASE_URL}/rest/v1/${query}`, {
     headers: { apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${SUPABASE_ANON_KEY}` },
     signal: AbortSignal.timeout(4000),
@@ -37,7 +37,7 @@ export async function fetchCardSource(authorId: string): Promise<CardSource | nu
 
 // The bundled fonts cover Latin scripts only; a name in another script would
 // render as blank boxes, so those profiles get the default card instead.
-const LATIN_TEXT = /^[\u0000-ɏḀ-ỿ -⁯€]*$/;
+export const LATIN_TEXT = /^[\u0000-ɏḀ-ỿ -⁯€]*$/;
 
 export function cardInputFor(authorId: string, { data, claim }: CardSource): CardInput | null {
   const name = data?.name?.trim() || claim?.display_name?.trim();
