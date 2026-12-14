@@ -6,7 +6,7 @@ import { referrerHost } from './acquisition';
  * told apart from a plain direct visit; nothing personal is encoded.
  */
 
-export const REF_VALUES = ['share', 'badge', 'coauthor', 'trending'] as const;
+export const REF_VALUES = ['share', 'badge', 'coauthor', 'trending', 'yir'] as const;
 export type RefValue = (typeof REF_VALUES)[number];
 
 export type ProfileEntry =

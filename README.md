@@ -2,7 +2,7 @@
 
 **Claim your research profile. Share it with one link.**
 
-[Live App](https://scholarfolio.org/) | [Report an Issue](https://github.com/jheller1212/ScholarFolio/issues)
+[Live App](https://scholarfolio.org/) | [Report an Issue](https://github.com/JonasHeller1212/ResearchFolio/issues)
 
 ScholarFolio turns a Google Scholar profile into a shareable research portfolio page — citation metrics, collaboration network, open access stats, and a plain-language research narrative. Claim a permanent vanity URL like `scholarfolio.org/your-name` and put it in your email signature, CV, or LinkedIn.
 
@@ -48,21 +48,20 @@ One-click Word download formatted for NWO, ERC, and MSCA grant applications. Aut
 
 1. Paste a Google Scholar profile URL (or search by author name)
 2. ScholarFolio fetches profile data via SerpAPI
-3. Results are cached for 7 days; claimed profiles serve from cache indefinitely
+3. Results are cached for 14 days; claimed profiles serve from cache indefinitely (refreshed in the background once stale)
 4. Data is visualized across multiple tabs: Impact Metrics, Citation Trends, Co-author Network, Open Science, Publications, and more
 5. After viewing, sign in to claim the profile with a vanity URL
 
 ### Usage Model
 
-| Tier | Refreshes | Cost |
-|------|-----------|------|
-| Guest | 5 | Free |
-| Signed-up | 5 more | Free |
-| Monthly credit | 1/month (when at 0) | Free |
-| Supporter | 25 | EUR 5 |
-| Open Science Supporter | 75 | EUR 10 |
+| Tier | Fresh lookups | Cost |
+|------|---------------|------|
+| Guest (no account) | 2 | Free |
+| Free account | 20 per calendar month | Free |
+| Supporter | +25 extra (never expire) | EUR 5 |
+| Open Science Supporter | +75 extra (never expire) | EUR 10 |
 
-Cache hits and claimed profile views don't consume credits. Credits never expire. You can also earn free credits by reporting bugs or suggesting features. This is an open science project — supporter packs cover API costs, not profit.
+The numbers live in `src/lib/constants.ts` (`ANON_FREE_LOOKUPS`, `MONTHLY_FREE_LOOKUPS`, `SUPPORT_PACKS`) and the monthly allowance is enforced server-side. Cache hits, direct profile links, claimed profile views and OpenAlex-sourced profiles never consume a lookup. You can also earn extra lookups by reporting profile errors. This is an open science project — supporter packs cover API costs, not profit.
 
 ---
 
@@ -77,7 +76,7 @@ Cache hits and claimed profile views don't consume credits. Credits never expire
 | Auth | Supabase Auth (email/password + Google OAuth) |
 | Payments | Stripe Checkout (EUR) |
 | Email | Resend (custom SMTP for branded transactional emails) |
-| Data Sources | SerpAPI (Google Scholar), OpenAlex (OA stats, affiliations, field metrics) |
+| Data Sources | SerpAPI (Google Scholar), OpenAlex (OA stats, affiliations, field metrics, name search fallback), Semantic Scholar (influential citations), ORCID, NIH iCite |
 | Hosting | Netlify (auto-deploy on push to main) |
 
 ---
@@ -91,10 +90,11 @@ src/
   services/
     scholar/           Profile fetching, parsing, caching
     openalex/          Open access stats, field metrics, affiliations
+    semanticscholar/   Influential-citation enrichment
     metrics/           h-index, g-index, i10-index, collaboration scores
   types/              TypeScript type definitions
   utils/              Name normalization, URL validation, PDF export
-  data/               Journal rankings, metric descriptions
+  data/               Journal rankings (74 curated business/management journals), metric descriptions
 
 supabase/
   functions/
@@ -111,8 +111,8 @@ supabase/
 
 | Table | Purpose |
 |-------|---------|
-| `scholar_cache` | Cached profile data with 7-day TTL |
-| `user_credits` | Per-user credit balance (5 free on signup, monthly credit system) |
+| `scholar_cache` | Cached profile data with 14-day TTL |
+| `user_credits` | Per-user extra-lookup balance (on top of the 20 free lookups per month) |
 | `credit_purchases` | Stripe purchase records |
 | `request_logs` | Usage analytics (user, source, IP, timestamp) |
 | `claimed_profiles` | Vanity URL claims (slug, author_id, user_id) |
@@ -136,8 +136,8 @@ Row-level security is enabled on all tables.
 ### Setup
 
 ```bash
-git clone https://github.com/jheller1212/ScholarFolio.git
-cd ScholarFolio
+git clone https://github.com/JonasHeller1212/ResearchFolio.git
+cd ResearchFolio
 npm install
 ```
 
@@ -173,12 +173,12 @@ npm run build
 ## Key Design Decisions
 
 - **Not a ranking tool** — Terms of Use prohibit using ScholarFolio for evaluating researchers for employment or promotion.
-- **Cache hits are free** — Only fresh API calls consume credits. Claimed profiles always serve from cache.
+- **Cache hits are free** — Only fresh API calls consume a lookup, for guests and accounts alike. Claimed profiles always serve from cache.
 - **One claim per user** — Each account can claim one profile to prevent abuse.
 - **Vanity URLs are public** — No login needed to view a claimed profile.
 - **Error reporting** — Users can flag inaccuracies in auto-generated narratives. Reports appear in the admin dashboard.
 - **Open science commitment** — Any surplus after costs is donated to open science initiatives. Transparency report published quarterly.
-- **No data monetization** — Nothing is stored permanently beyond a 7-day cache. No researcher data is sold, shared, or monetized.
+- **No data monetization** — Nothing is stored permanently beyond a 14-day cache (claimed profiles stay cached while claimed). No researcher data is sold, shared, or monetized.
 
 ---
 

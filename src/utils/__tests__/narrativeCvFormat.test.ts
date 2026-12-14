@@ -75,4 +75,15 @@ describe('key output selection and author lists', () => {
     const text = 'Ada studies **engines**. She has 1,200 citations, yielding an h-index of 12. Her work spans 10 years.';
     expect(dropMetricSentences(text)).toBe('Ada studies engines. Her work spans 10 years.');
   });
+
+  it('splits sentences without lookbehind: decimals and initials stay intact', () => {
+    const text = 'An FWCI of 1.5 overall. J. Smith cited this 40 times. Done!';
+    expect(dropMetricSentences(text)).toBe('An FWCI of 1.5 overall. Done!');
+  });
+
+  it('never lets Scholar\'s "..." marker or "Unknown" pass as an author', () => {
+    expect(formatAuthors(['A Author', 'B Author', '...'])).toBe('A Author, B Author');
+    expect(formatAuthors(['A Author', '…', 'Unknown'])).toBe('A Author');
+    expect(formatAuthors(['A', 'B', 'C', '...'], 2)).toBe('A, B et al.');
+  });
 });

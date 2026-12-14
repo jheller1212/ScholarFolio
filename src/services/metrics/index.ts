@@ -6,14 +6,35 @@ import { calculateCoAuthorMetrics } from './collaboration/co-author-metrics';
 import { calculateGrowthRates } from './trends/growth-metrics';
 import { findPeakYear, calculateImpactTrend } from './trends/trend-analysis';
 import { calculateCitationHalfLife, calculateCitationGini, calculateAgeNormalizedRate } from './citation/advanced-metrics';
-import type { Publication, Metrics, TimeRange } from '../../types/scholar';
+import { completeCareerYears } from './career-span';
+import type { Publication, Metrics } from '../../types/scholar';
+
+/**
+ * Publications per complete career year: works dated up to the last complete
+ * year, divided by the number of years from the first publication year through
+ * the last complete year (minimum 1). The current year is left out of both the
+ * numerator and the denominator because it is still accumulating. A record
+ * whose first publication is in the current year has no complete year yet, so
+ * all of its works are divided by one.
+ */
+export function calculatePublicationsPerYear(
+  publications: ReadonlyArray<{ year: number }>,
+  currentYear = new Date().getFullYear()
+): string {
+  if (publications.length === 0) return '0';
+  const years = completeCareerYears(publications, currentYear);
+  const hasCompleteYear = publications.some(p => p.year >= 1950 && p.year < currentYear);
+  const counted = hasCompleteYear
+    ? publications.filter(p => p.year < currentYear).length
+    : publications.length;
+  return (counted / years).toFixed(1);
+}
 
 class MetricsCalculator {
   public calculateMetrics(
-    publications: Publication[], 
-    citationsPerYear: Record<string, number>, 
-    authorName: string,
-    timeRange: TimeRange = 'all'
+    publications: Publication[],
+    citationsPerYear: Record<string, number>,
+    authorName: string
   ): Metrics {
     if (!publications || publications.length === 0) {
       return this.getEmptyMetrics();
@@ -35,53 +56,37 @@ class MetricsCalculator {
 
     // Calculate average citations per paper from publication data
     const averages = calculateAverageCitations(
-      publications.map(p => ({ year: p.year, citations: p.citations })),
-      timeRange
+      publications.map(p => ({ year: p.year, citations: p.citations }))
     );
 
-    // Calculate avg citations per year from the citation graph (not publication data)
-    const graphYears = Object.keys(citationsPerYear).map(Number).filter(y => {
-      if (y >= currentYear) return false;
-      switch (timeRange) {
-        case '5y': return y > currentYear - 5;
-        case '10y': return y > currentYear - 10;
-        default: return true;
-      }
-    });
+    // Citations per year: mean of the citation graph's complete years (the
+    // current, partial year is excluded). Falls back to the publication-based
+    // average when there is no graph.
+    const graphYears = Object.keys(citationsPerYear).map(Number).filter(y => y < currentYear);
     const graphTotal = graphYears.reduce((sum, y) => sum + (citationsPerYear[y] || 0), 0);
     const avgCitationsFromGraph = graphYears.length > 0
       ? Number((graphTotal / graphYears.length).toFixed(1))
       : averages.perYear;
 
-    // Calculate growth and trends for the selected time range
-    const { yearlyGrowthRates, avgGrowthRate } = calculateGrowthRates(citationsPerYear, timeRange);
-    const peak = findPeakYear(citationsPerYear, timeRange);
-    const impactTrend = calculateImpactTrend(citationsPerYear, timeRange);
+    // Calculate growth and trends
+    const { yearlyGrowthRates, avgGrowthRate } = calculateGrowthRates(citationsPerYear);
+    const peak = findPeakYear(citationsPerYear);
+    const impactTrend = calculateImpactTrend(citationsPerYear);
 
     // Calculate collaboration metrics
     const coAuthorStats = calculateCoAuthorMetrics(publications, authorName);
 
-    // Calculate advanced citation metrics
-    const citationHalfLife = calculateCitationHalfLife(citationsPerYear, timeRange);
+    // Calculate advanced citation metrics. Career span comes from publication
+    // years, not from the citation graph (which OpenAlex caps at ten years).
+    const citationHalfLife = calculateCitationHalfLife(citationsPerYear, currentYear);
     const citationGini = calculateCitationGini(publications);
     const totalCitations = publications.reduce((sum, p) => sum + p.citations, 0);
-    const ageNormalizedRate = calculateAgeNormalizedRate(totalCitations, citationsPerYear);
+    const ageNormalizedRate = calculateAgeNormalizedRate(totalCitations, completeCareerYears(publications, currentYear));
 
-    // Find most cited paper within the time range
-    const filteredPubs = publications.filter(pub => {
-      switch (timeRange) {
-        case '5y':
-          return pub.year > currentYear - 5;
-        case '10y':
-          return pub.year > currentYear - 10;
-        default:
-          return true;
-      }
-    });
-    
-    const mostCitedPaper = filteredPubs.reduce((max, current) => 
-      current.citations > max.citations ? current : max, 
-      filteredPubs[0] || { citations: 0, title: '', url: '' }
+    // Find most cited paper
+    const mostCitedPaper = publications.reduce((max, current) =>
+      current.citations > max.citations ? current : max,
+      publications[0]
     );
 
     return {
@@ -90,7 +95,7 @@ class MetricsCalculator {
       i10Index,
       h5Index,
       totalPublications: publications.length,
-      publicationsPerYear: (publications.length / Math.max(1, Object.keys(citationsPerYear).length)).toFixed(1),
+      publicationsPerYear: calculatePublicationsPerYear(publications, currentYear),
       citationsPerYear,
       acc5: calculateACC5(publications),
       avgCitationsPerYear: avgCitationsFromGraph,

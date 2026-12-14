@@ -10,7 +10,7 @@ export function HeroMetrics({ data }: { data: Author }) {
       {items.map(({ label, value, hint }) => (
         // dt precedes dd in the DOM (as <dl> requires); flex-col-reverse puts the number on top.
         <div key={label} className="flex flex-col-reverse text-center min-w-0" title={hint}>
-          <dt className="text-[11px] sm:text-xs text-gray-500 dark:text-gray-400 font-medium mt-0.5 truncate">{label}</dt>
+          <dt className="text-xs text-gray-500 dark:text-gray-400 font-medium mt-0.5 truncate">{label}</dt>
           <dd className="text-base min-[400px]:text-lg sm:text-2xl font-bold gradient-text tabular-nums truncate">{value}</dd>
         </div>
       ))}

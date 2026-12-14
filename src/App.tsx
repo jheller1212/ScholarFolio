@@ -1,4 +1,4 @@
-import { useState, useCallback, useRef, useEffect } from 'react';
+import { useState, useCallback, useRef, useEffect, lazy, Suspense } from 'react';
 import { Linkedin, Github, ExternalLink } from 'lucide-react';
 import { ThemeToggle } from './components/ThemeToggle';
 import { AuthHeaderControls } from './components/AuthHeaderControls';
@@ -7,14 +7,8 @@ import { ApiError } from './utils/api';
 import { ProfileLoadError } from './components/ProfileLoadError';
 import { nameQueryForFailedLookup } from './lib/profileErrors';
 import { ProfileView } from './components/ProfileView';
-import { AboutPage } from './components/AboutPage';
-import { InstitutionsPage } from './components/InstitutionsPage';
-import { AdminDashboard } from './components/AdminDashboard';
-import { TermsPage } from './components/TermsPage';
-import { PrivacyPage } from './components/PrivacyPage';
-import { ChangelogPage } from './components/ChangelogPage';
-import { TrendingPage } from './components/TrendingPage';
-import { UnsubscribePage } from './components/UnsubscribePage';
+import { NotFoundPage } from './components/NotFoundPage';
+import { publicationKey } from './components/PublicationsList';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { CreditPacks } from './components/CreditPacks';
 import { SignUpWall, type SignUpWallOutcome } from './components/SignUpWall';
@@ -44,7 +38,29 @@ const SOCIAL_LINKS = {
   github: 'https://github.com/JonasHeller1212/ResearchFolio'
 };
 
-type Page = 'home' | 'about' | 'institutions' | 'terms' | 'privacy' | 'admin' | 'changelog' | 'trending' | 'unsubscribe';
+type Page = 'home' | 'about' | 'institutions' | 'terms' | 'privacy' | 'admin' | 'changelog' | 'trending' | 'unsubscribe' | 'notfound';
+
+// Content pages are code-split: a profile visitor never downloads the admin
+// dashboard or the legal pages.
+const AboutPage = lazy(() => import('./components/AboutPage').then(m => ({ default: m.AboutPage })));
+const InstitutionsPage = lazy(() => import('./components/InstitutionsPage').then(m => ({ default: m.InstitutionsPage })));
+const AdminDashboard = lazy(() => import('./components/AdminDashboard').then(m => ({ default: m.AdminDashboard })));
+const TermsPage = lazy(() => import('./components/TermsPage').then(m => ({ default: m.TermsPage })));
+const PrivacyPage = lazy(() => import('./components/PrivacyPage').then(m => ({ default: m.PrivacyPage })));
+const ChangelogPage = lazy(() => import('./components/ChangelogPage').then(m => ({ default: m.ChangelogPage })));
+const TrendingPage = lazy(() => import('./components/TrendingPage').then(m => ({ default: m.TrendingPage })));
+const UnsubscribePage = lazy(() => import('./components/UnsubscribePage').then(m => ({ default: m.UnsubscribePage })));
+
+const PAGE_ROUTES: Page[] = ['about', 'institutions', 'terms', 'privacy', 'changelog', 'trending', 'unsubscribe'];
+const VANITY_SLUG_RE = /^[a-z0-9][a-z0-9-]{1,38}[a-z0-9]$/;
+
+function PageFallback() {
+  return (
+    <div className="min-h-[60vh] flex items-center justify-center" role="status" aria-label="Loading page">
+      <div className="w-8 h-8 border-2 border-[#2d7d7d] border-t-transparent rounded-full animate-spin" />
+    </div>
+  );
+}
 
 function SocialLinks() {
   return (
@@ -170,8 +186,36 @@ function AppContent() {
   const [orcidNotice, setOrcidNotice] = useState<OrcidNotice | null>(null);
   const requestInProgressRef = useRef(false);
   const handleSearchRef = useRef<((url: string, bypassCredits?: boolean, cacheOnly?: boolean, nameFallback?: string) => void) | null>(null);
-  const { user, credits, refreshCredits, showWelcome, dismissWelcome, showPasswordReset, dismissPasswordReset, updatePassword } = useAuth();
+  const { user, credits, loading: authLoading, refreshCredits, showWelcome, dismissWelcome, showPasswordReset, dismissPasswordReset, updatePassword } = useAuth();
   const isAdmin = user?.email === ADMIN_EMAIL;
+
+  /**
+   * Resolve a vanity slug (e.g. /jonas-heller) to a profile. A slug nobody has
+   * claimed is a genuine 404, not a silent landing page.
+   */
+  const loadVanitySlug = useCallback((pathSlug: string) => {
+    supabase
+      .from('claimed_profiles')
+      .select('author_id, display_name')
+      .eq('slug', pathSlug)
+      .maybeSingle()
+      .then(({ data: claim, error: claimError }) => {
+        if (claim?.author_id && handleSearchRef.current) {
+          const scholarUrl = `https://scholar.google.com/citations?user=${encodeURIComponent(claim.author_id)}`;
+          // A claimed vanity URL is someone's public link to themselves, so it
+          // must not dead-end when Scholar is unreachable and nothing is
+          // cached. Pass a name so the fetch can fall back to OpenAlex: the
+          // stored display name, else the slug itself (slugs are name-derived).
+          const nameFallback = claim.display_name?.trim() || pathSlug.replace(/-/g, ' ');
+          handleSearchRef.current(scholarUrl, true, true, nameFallback);
+        } else if (!claimError) {
+          setPage('notfound');
+        } else {
+          logCaughtError(claimError, 'navigation', 'App', 'load-vanity-slug', { pathSlug });
+        }
+      })
+      .then(undefined, (err: unknown) => logCaughtError(err, 'navigation', 'App', 'load-vanity-slug', { pathSlug }));
+  }, []);
 
   // Capture referrer + UTM on first load
   useEffect(() => { captureAttribution(); installPageViewTracking(); }, []);
@@ -189,7 +233,6 @@ function AppContent() {
     // Deep-linkable content pages, reachable at both /privacy and ?page=privacy
     // so they're crawlable/indexable (and can't be shadowed by a vanity slug,
     // which is why this runs before the slug lookup below).
-    const PAGE_ROUTES: Page[] = ['about', 'institutions', 'terms', 'privacy', 'changelog', 'trending', 'unsubscribe'];
     const pageParam = params.get('page');
     const pathName = window.location.pathname.replace(/^\//, '').replace(/\/$/, '').toLowerCase();
     const routed = (pageParam && (PAGE_ROUTES as string[]).includes(pageParam))
@@ -250,26 +293,13 @@ function AppContent() {
 
     // Check for vanity slug in the path (e.g. /jonas-heller)
     const pathSlug = window.location.pathname.replace(/^\//, '').replace(/\/$/, '');
-    if (pathSlug && /^[a-z0-9][a-z0-9-]{1,38}[a-z0-9]$/.test(pathSlug)) {
-      supabase
-        .from('claimed_profiles')
-        .select('author_id, display_name')
-        .eq('slug', pathSlug)
-        .maybeSingle()
-        .then(({ data: claim }) => {
-          if (claim?.author_id && handleSearchRef.current) {
-            const scholarUrl = `https://scholar.google.com/citations?user=${encodeURIComponent(claim.author_id)}`;
-            // A claimed vanity URL is someone's public link to themselves, so it
-            // must not dead-end when Scholar is unreachable and nothing is
-            // cached. Pass a name so the fetch can fall back to OpenAlex: the
-            // stored display name, else the slug itself (slugs are name-derived).
-            const nameFallback = claim.display_name?.trim() || pathSlug.replace(/-/g, ' ');
-            handleSearchRef.current(scholarUrl, true, true, nameFallback);
-          }
-        })
-        .catch((err: unknown) => logCaughtError(err, 'navigation', 'App', 'load-vanity-slug', { pathSlug }));
+    if (pathSlug && VANITY_SLUG_RE.test(pathSlug)) {
+      loadVanitySlug(pathSlug);
+    } else if (pathSlug) {
+      // Not a route, not a profile path, not a possible slug: a dead link.
+      setPage('notfound');
     }
-  }, [initialUrlHandled]);
+  }, [initialUrlHandled, loadVanitySlug]);
 
   // Unique document titles per content page (Google renders JS, so these
   // count for indexing). ProfileView owns the title while a profile is shown.
@@ -284,6 +314,7 @@ function AppContent() {
       terms: 'Terms of Use — ScholarFolio',
       unsubscribe: 'Email Preferences — ScholarFolio',
       admin: 'Admin — ScholarFolio',
+      notfound: 'Page not found — ScholarFolio',
     };
     if (page === 'home') {
       if (!data) document.title = DEFAULT_TITLE;
@@ -292,16 +323,56 @@ function AppContent() {
     }
   }, [page, data]);
 
-  // Keep the page in sync with browser back/forward for the content-page routes.
+  // Keep the page in sync with browser back/forward: content-page routes,
+  // profile paths (/scholar/<id>, vanity slugs) and the landing page, so Back
+  // from a profile returns to where the visitor came from instead of leaving
+  // the site.
   useEffect(() => {
     const onPop = () => {
-      const p = window.location.pathname.replace(/^\//, '').replace(/\/$/, '').toLowerCase();
-      const PAGE_ROUTES: Page[] = ['about', 'institutions', 'terms', 'privacy', 'changelog', 'trending', 'unsubscribe'];
-      setPage((PAGE_ROUTES as string[]).includes(p) ? (p as Page) : 'home');
+      const path = window.location.pathname;
+      const p = path.replace(/^\//, '').replace(/\/$/, '').toLowerCase();
+      if ((PAGE_ROUTES as string[]).includes(p)) {
+        setPage(p as Page);
+        return;
+      }
+      setPage('home');
+      const scholarMatch = path.match(/^\/scholar\/([^/]+)\/?$/);
+      if (scholarMatch && handleSearchRef.current) {
+        let id = '';
+        try { id = decodeURIComponent(scholarMatch[1]); } catch { /* mangled link */ }
+        if (id) {
+          handleSearchRef.current(
+            id.startsWith(OPENALEX_ID_PREFIX) ? id : `https://scholar.google.com/citations?user=${encodeURIComponent(id)}`,
+            true
+          );
+          return;
+        }
+      }
+      if (p && VANITY_SLUG_RE.test(p)) {
+        loadVanitySlug(p);
+        return;
+      }
+      // Landing page (or an unknown path): drop the profile that was on screen.
+      setData(null);
+      setProfileUrl(null);
+      setError(null);
+      setShowError(false);
+      requestInProgressRef.current = false;
+      setLoading(false);
     };
     window.addEventListener('popstate', onPop);
     return () => window.removeEventListener('popstate', onPop);
-  }, []);
+  }, [loadVanitySlug]);
+
+  // A non-admin who lands on ?page=admin goes home. Done in an effect (never
+  // during render) and only once the session is known, so an admin's own
+  // deep link isn't bounced while auth is still loading.
+  useEffect(() => {
+    if (page === 'admin' && !authLoading && !isAdmin) {
+      setPage('home');
+      if (window.location.pathname !== '/') window.history.replaceState({}, '', '/');
+    }
+  }, [page, authLoading, isAdmin]);
 
   // Handle payment success redirect
   useEffect(() => {
@@ -313,20 +384,12 @@ function AppContent() {
     }
   }, [refreshCredits]);
 
-  // Anonymous usage tracking via localStorage
-  const getAnonSearches = () => parseInt(localStorage.getItem('sf_searches') || '0');
-  const incrementAnonSearches = () => {
-    const count = getAnonSearches() + 1;
-    localStorage.setItem('sf_searches', String(count));
-    return count;
-  };
-  const ANON_FREE_LIMIT = ANON_FREE_LOOKUPS;
 
   /** Re-key S2 enrichment results to PublicationsList normalization and update state */
   const applyS2Data = (s2Result: Awaited<ReturnType<typeof enrichWithSemanticScholar>>, pubs: Array<{ title: string }>) => {
     const s2Data: Record<string, { influentialCitationCount: number; tldr?: string; s2CitationCount?: number }> = {};
     for (const pub of pubs) {
-      const pubKey = pub.title.toLowerCase().replace(/[^a-z0-9]/g, '');
+      const pubKey = publicationKey(pub.title);
       const s2Normalized = pub.title.toLowerCase().replace(/[^\w\s]/g, '').replace(/\s+/g, ' ').trim();
       const paper = s2Result.papers.get(s2Normalized);
       if (paper) {
@@ -379,6 +442,8 @@ function AppContent() {
       setErrorCode(null);
       setData(null);
       setLastLookup({ url, bypassCredits, cacheOnly, nameFallback });
+      // A lookup from the 404 page (or any content page) shows its result on the profile route.
+      setPage(p => (p === 'notfound' ? 'home' : p));
 
       let profileData: Awaited<ReturnType<typeof scholarService.fetchProfile>>;
       let userId: string | null;
@@ -433,12 +498,11 @@ function AppContent() {
         // Corrections are best-effort — never block a profile from rendering.
       }
 
-      // Track usage (skip for direct profile links and OpenAlex fallbacks)
+      // Track usage (skip for direct profile links and OpenAlex fallbacks).
+      // Cache hits are free for everyone: only a fresh upstream fetch counts.
       if (!bypassCredits && !isOpenAlex) {
         if (!user) {
-          // Cache hits count too — the free limit meters value delivered to the
-          // visitor, not upstream fetch cost.
-          incrementAnonSearches();
+          if (profileData.cacheStatus !== 'hit') incrementAnonSearches();
         } else {
           refreshCredits();
         }
@@ -470,9 +534,10 @@ function AppContent() {
             if (oaStats.doiMap) {
               doiMap = new Map<string, string>();
               for (const pub of sanitizedData.publications) {
+                // OpenAlex keys are ASCII-only; a non-Latin title has no usable key.
                 const oaKey = pub.title.toLowerCase().replace(/[^a-z0-9]/g, '');
                 const s2Key = pub.title.toLowerCase().replace(/[^\w\s]/g, '').replace(/\s+/g, ' ').trim();
-                const doi = oaStats.doiMap[oaKey];
+                const doi = oaKey ? oaStats.doiMap[oaKey] : undefined;
                 if (doi) doiMap.set(s2Key, doi);
               }
             }
@@ -513,11 +578,20 @@ function AppContent() {
         .catch((err) => logCaughtError(err, 'openalex', 'App', 'fetch-field-metrics', { name: sanitizedData.name }))
         .finally(() => setData(prev => prev ? { ...prev, fieldMetricsLoading: false } : prev));
 
-      // Update browser URL with shareable link (preserve vanity URL if loaded via slug)
+      // Update browser URL with shareable link (preserve vanity URL if loaded via slug).
+      // A profile opened from the landing page (or from another profile) is a
+      // new history entry, so Back returns there; a deep link that already
+      // points at this profile is left alone.
       const pathSlug = window.location.pathname.replace(/^\//, '').replace(/\/$/, '');
-      const isVanityUrl = pathSlug && /^[a-z0-9][a-z0-9-]{1,38}[a-z0-9]$/.test(pathSlug);
+      const isVanityUrl = pathSlug && VANITY_SLUG_RE.test(pathSlug);
       if (!isVanityUrl && userId) {
-        window.history.replaceState({}, '', `/scholar/${encodeURIComponent(userId)}`);
+        const target = `/scholar/${encodeURIComponent(userId)}`;
+        if (window.location.pathname !== target) {
+          // ?user=<id> deep links are rewritten in place (there is no earlier
+          // page of ours to go back to); everything else gets a new entry.
+          if (window.location.search) window.history.replaceState({}, '', target);
+          else window.history.pushState({}, '', target);
+        }
       }
     } catch (err) {
       let errorMessage: string;
@@ -573,7 +647,7 @@ function AppContent() {
     requestInProgressRef.current = false;
     setShowError(false);
     setPage('home');
-    window.history.replaceState({}, '', '/');
+    if (window.location.pathname !== '/' || window.location.search) window.history.pushState({}, '', '/');
   }, []);
 
   const handleNavigate = useCallback((newPage: Page) => {
@@ -597,8 +671,11 @@ function AppContent() {
   );
 
   const renderPage = () => {
+    if (page === 'notfound') {
+      return <div className="page-enter"><NotFoundPage onHome={handleReset} onSearch={handleSearch} authControls={authControls} /></div>;
+    }
     if (page === 'admin') {
-      if (!isAdmin) { handleNavigate('home'); return null; }
+      if (!isAdmin) return null; // redirected by the effect above
       return <div className="page-enter"><AdminDashboard onBack={() => handleNavigate('home')} /></div>;
     }
     if (page === 'trending') return <div className="page-enter"><TrendingPage onBack={() => handleNavigate('home')} /></div>;
@@ -669,7 +746,9 @@ function AppContent() {
       {orcidNotice && !showWelcome && <OrcidNoticeBanner notice={orcidNotice} onDismiss={() => setOrcidNotice(null)} />}
       {showPasswordReset && <PasswordResetModal onSubmit={updatePassword} onClose={dismissPasswordReset} />}
       <div className="flex-1">
-        {renderPage()}
+        <Suspense fallback={<PageFallback />}>
+          {renderPage()}
+        </Suspense>
       </div>
       <Footer onNavigate={handleNavigate} onSupport={() => setShowCreditPacks(true)} />
       {showCreditPacks && (
@@ -680,6 +759,17 @@ function AppContent() {
       )}
     </div>
   );
+}
+
+// Anonymous usage tracking via localStorage (module-level: no component state involved)
+const ANON_FREE_LIMIT = ANON_FREE_LOOKUPS;
+function getAnonSearches(): number {
+  try { return parseInt(localStorage.getItem('sf_searches') || '0', 10) || 0; } catch { return 0; }
+}
+function incrementAnonSearches(): number {
+  const count = getAnonSearches() + 1;
+  try { localStorage.setItem('sf_searches', String(count)); } catch { /* private mode: counting is best-effort */ }
+  return count;
 }
 
 function App() {

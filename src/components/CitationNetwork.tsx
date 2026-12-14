@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState, useMemo } from 'react';
 import { select } from 'd3-selection';
 import { forceSimulation, forceLink, forceManyBody, forceCenter, forceCollide } from 'd3-force';
-import type { Simulation as D3Simulation, SimulationNodeDatum as D3SimulationNode } from 'd3-force';
+import type { Simulation as D3Simulation, SimulationNodeDatum, SimulationLinkDatum } from 'd3-force';
 import { drag, type D3DragEvent } from 'd3-drag';
 import { zoom as d3Zoom, zoomIdentity } from 'd3-zoom';
 import { scaleSequential } from 'd3-scale';
@@ -10,9 +10,10 @@ import { Network, BookOpen, Presentation as Citation, Users, Info, Clock, Waypoi
 import type { Publication } from '../types/scholar';
 import { coAuthorsOf, inferMainAuthor } from '../utils/authorIdentity';
 import { computeCollaborationInsights } from '../utils/collaborationInsights';
+import { collaborationPublications } from '../utils/coAuthorCounts';
 import { extractLastName } from '../utils/names';
 
-interface Node {
+interface Node extends SimulationNodeDatum {
   id: string;
   name: string;
   group: number;
@@ -25,9 +26,9 @@ interface Node {
   lastYear?: number;
 }
 
-interface Link {
-  source: string;
-  target: string;
+interface Link extends SimulationLinkDatum<Node> {
+  source: string | Node;
+  target: string | Node;
   valuePublications: number;
   valueCitations: number;
   firstYear?: number;
@@ -44,6 +45,11 @@ interface CitationNetworkProps {
 }
 
 type ViewMode = 'publications' | 'citations' | 'temporal' | 'clusters';
+
+/** Links hold ids before the simulation runs and node objects afterwards. */
+function endpointId(e: string | Node): string {
+  return typeof e === 'string' ? e : e.id;
+}
 
 // --- Graph algorithms ---
 
@@ -64,8 +70,8 @@ function detectClusters(nodes: Node[], links: Link[]): Map<string, number> {
   const adjacency = new Map<string, string[]>();
   nodes.forEach(n => adjacency.set(n.id, []));
   links.forEach(l => {
-    const src = typeof l.source === 'string' ? l.source : (l.source as any).id;
-    const tgt = typeof l.target === 'string' ? l.target : (l.target as any).id;
+    const src = endpointId(l.source);
+    const tgt = endpointId(l.target);
     // Skip edges to/from the main author for clustering purposes
     if (src === mainAuthorId || tgt === mainAuthorId) return;
     adjacency.get(src)?.push(tgt);
@@ -127,8 +133,8 @@ function computeBetweenness(nodes: Node[], links: Link[]): Map<string, number> {
   const adjacency = new Map<string, string[]>();
   nodes.forEach(n => adjacency.set(n.id, []));
   links.forEach(l => {
-    const src = typeof l.source === 'string' ? l.source : (l.source as any).id;
-    const tgt = typeof l.target === 'string' ? l.target : (l.target as any).id;
+    const src = endpointId(l.source);
+    const tgt = endpointId(l.target);
     adjacency.get(src)?.push(tgt);
     adjacency.get(tgt)?.push(src);
   });
@@ -195,6 +201,8 @@ const CLUSTER_COLORS = [
 
 export function CitationNetwork({ publications, authorName, fullScreen = false, onCoAuthorClick }: CitationNetworkProps) {
   const svgRef = useRef<SVGSVGElement>(null);
+  const onCoAuthorClickRef = useRef(onCoAuthorClick);
+  onCoAuthorClickRef.current = onCoAuthorClick;
   const simulationRef = useRef<D3Simulation<Node, Link> | null>(null);
   const [viewMode, setViewMode] = useState<ViewMode>('publications');
   const [connectionLimit, setConnectionLimit] = useState<10 | 20>(10);
@@ -231,6 +239,9 @@ export function CitationNetwork({ publications, authorName, fullScreen = false, 
     const mainAuthor = authorName?.trim() || inferMainAuthor(publications);
     if (!mainAuthor) return;
 
+    // Same publication set as the metric cards, so "shared papers" agree.
+    const netPubs = collaborationPublications(publications);
+
     // Process data - track years for temporal feature
     const nodes: Node[] = [];
     const links: Link[] = [];
@@ -243,20 +254,20 @@ export function CitationNetwork({ publications, authorName, fullScreen = false, 
     }>();
 
     // Main author node
-    const mainYears = publications.map(p => p.year).filter(y => y > 0);
+    const mainYears = netPubs.map(p => p.year).filter(y => y > 0);
     nodes.push({
       id: mainAuthor,
       name: mainAuthor,
       group: 1,
-      citations: publications.reduce((sum, pub) => sum + pub.citations, 0),
-      sharedPublications: publications.length,
-      sharedCitations: publications.reduce((sum, pub) => sum + pub.citations, 0),
+      citations: netPubs.reduce((sum, pub) => sum + pub.citations, 0),
+      sharedPublications: netPubs.length,
+      sharedCitations: netPubs.reduce((sum, pub) => sum + pub.citations, 0),
       firstYear: Math.min(...mainYears),
       lastYear: Math.max(...mainYears)
     });
 
     // Process co-authors
-    publications.forEach(pub => {
+    netPubs.forEach(pub => {
       const coAuthors = coAuthorsOf(pub.authors, mainAuthor);
 
       coAuthors.forEach(author => {
@@ -431,8 +442,8 @@ export function CitationNetwork({ publications, authorName, fullScreen = false, 
       }
       if (viewMode === 'clusters') {
         // Color by shared cluster of endpoints
-        const srcNode = nodes.find(n => n.id === (typeof d.source === 'string' ? d.source : (d.source as any).id));
-        const tgtNode = nodes.find(n => n.id === (typeof d.target === 'string' ? d.target : (d.target as any).id));
+        const srcNode = nodes.find(n => n.id === (endpointId(d.source)));
+        const tgtNode = nodes.find(n => n.id === (endpointId(d.target)));
         if (srcNode && tgtNode && srcNode.clusterId === tgtNode.clusterId) {
           return CLUSTER_COLORS[(srcNode.clusterId ?? 0) % CLUSTER_COLORS.length];
         }
@@ -448,13 +459,11 @@ export function CitationNetwork({ publications, authorName, fullScreen = false, 
     }
 
     // Simulation
-    simulationRef.current = forceSimulation(nodes as D3SimulationNode[])
-      .force('link', forceLink(links)
-        .id((d: any) => d.id)
+    simulationRef.current = forceSimulation<Node>(nodes)
+      .force('link', forceLink<Node, Link>(links)
+        .id(d => d.id)
         .distance(d => {
-          const value = showCitations
-            ? (d as any).valueCitations
-            : (d as any).valuePublications;
+          const value = showCitations ? d.valueCitations : d.valuePublications;
           return 250 / Math.sqrt(value);
         })
       )
@@ -487,8 +496,8 @@ export function CitationNetwork({ publications, authorName, fullScreen = false, 
       .attr('stroke-opacity', d => {
         if (viewMode === 'temporal' && d.lastYear) return 0.8;
         if (viewMode === 'clusters') {
-          const srcNode = nodes.find(n => n.id === (typeof d.source === 'string' ? d.source : (d.source as any).id));
-          const tgtNode = nodes.find(n => n.id === (typeof d.target === 'string' ? d.target : (d.target as any).id));
+          const srcNode = nodes.find(n => n.id === (endpointId(d.source)));
+          const tgtNode = nodes.find(n => n.id === (endpointId(d.target)));
           // Same cluster: strong, inter-cluster: subtle
           return srcNode?.clusterId === tgtNode?.clusterId ? 0.7 : 0.25;
         }
@@ -497,8 +506,8 @@ export function CitationNetwork({ publications, authorName, fullScreen = false, 
       .attr('stroke-width', d => getLinkWidth(d))
       .attr('stroke-dasharray', d => {
         if (viewMode === 'clusters') {
-          const srcNode = nodes.find(n => n.id === (typeof d.source === 'string' ? d.source : (d.source as any).id));
-          const tgtNode = nodes.find(n => n.id === (typeof d.target === 'string' ? d.target : (d.target as any).id));
+          const srcNode = nodes.find(n => n.id === (endpointId(d.source)));
+          const tgtNode = nodes.find(n => n.id === (endpointId(d.target)));
           // Dashed lines for inter-cluster connections
           if (srcNode?.clusterId !== tgtNode?.clusterId) return '4 3';
         }
@@ -507,9 +516,9 @@ export function CitationNetwork({ publications, authorName, fullScreen = false, 
 
     // Nodes
     const node = container.append('g')
-      .selectAll('g')
+      .selectAll<SVGGElement, Node>('g')
       .data(nodes)
-      .join('g')
+      .join<SVGGElement>('g')
       .call(drag<SVGGElement, Node>()
         .on('start', dragstarted)
         .on('drag', dragged)
@@ -563,11 +572,11 @@ export function CitationNetwork({ publications, authorName, fullScreen = false, 
       });
 
     // Double-click to open co-author profile
-    node.on('dblclick', (_event: MouseEvent, d: any) => {
+    node.on('dblclick', (_event: MouseEvent, d: Node) => {
       _event.stopPropagation();
       _event.preventDefault();
-      if (d.group !== 0 && onCoAuthorClick) {
-        onCoAuthorClick(d.name);
+      if (d.group !== 0 && onCoAuthorClickRef.current) {
+        onCoAuthorClickRef.current(d.name);
       }
     });
 
@@ -578,20 +587,20 @@ export function CitationNetwork({ publications, authorName, fullScreen = false, 
       const connectedIds = new Set<string>();
       connectedIds.add(clickedId);
       links.forEach(l => {
-        const sourceId = typeof l.source === 'string' ? l.source : (l.source as any).id;
-        const targetId = typeof l.target === 'string' ? l.target : (l.target as any).id;
+        const sourceId = endpointId(l.source);
+        const targetId = endpointId(l.target);
         if (sourceId === clickedId) connectedIds.add(targetId);
         if (targetId === clickedId) connectedIds.add(sourceId);
       });
 
       node.select('circle')
-        .attr('fill-opacity', (n: any) => connectedIds.has(n.id) ? 1 : 0.15);
-      node.selectAll('text')
-        .attr('fill-opacity', (n: any) => connectedIds.has(n.id) ? 1 : 0.15);
+        .attr('fill-opacity', (n: Node) => connectedIds.has(n.id) ? 1 : 0.15);
+      node.selectAll<SVGTextElement, Node>('text')
+        .attr('fill-opacity', (n: Node) => connectedIds.has(n.id) ? 1 : 0.15);
       link
-        .attr('stroke-opacity', (l: any) => {
-          const sourceId = typeof l.source === 'string' ? l.source : l.source.id;
-          const targetId = typeof l.target === 'string' ? l.target : l.target.id;
+        .attr('stroke-opacity', (l: Link) => {
+          const sourceId = endpointId(l.source);
+          const targetId = endpointId(l.target);
           return (sourceId === clickedId || targetId === clickedId) ? 0.8 : 0.05;
         });
     });
@@ -624,15 +633,16 @@ export function CitationNetwork({ publications, authorName, fullScreen = false, 
     );
 
     // Tick
-    simulationRef.current.on('tick', () => {
+    const simulation = simulationRef.current;
+    simulation.on('tick', () => {
       link
-        .attr('x1', d => (d.source as any).x)
-        .attr('y1', d => (d.source as any).y)
-        .attr('x2', d => (d.target as any).x)
-        .attr('y2', d => (d.target as any).y);
+        .attr('x1', d => (d.source as Node).x ?? 0)
+        .attr('y1', d => (d.source as Node).y ?? 0)
+        .attr('x2', d => (d.target as Node).x ?? 0)
+        .attr('y2', d => (d.target as Node).y ?? 0);
 
       node
-        .attr('transform', d => `translate(${(d as any).x},${(d as any).y})`);
+        .attr('transform', d => `translate(${d.x ?? 0},${d.y ?? 0})`);
     });
 
     function dragstarted(event: D3DragEvent<SVGGElement, Node, Node>) {
@@ -669,10 +679,10 @@ export function CitationNetwork({ publications, authorName, fullScreen = false, 
       fullScreen ? 'min-h-[600px]' : ''
     }`}>
       <div className="flex items-center justify-between mb-4">
-        <h3 className="text-lg font-semibold gradient-text flex items-center">
+        <h2 className="text-lg font-semibold gradient-text flex items-center">
           <Network className="h-5 w-5 mr-2 gradient-icon" />
           Co-author Network
-        </h3>
+        </h2>
         <div className="flex items-center space-x-4 flex-wrap">
           {/* Connection limit */}
           <div className="flex items-center space-x-2">
@@ -792,6 +802,8 @@ export function CitationNetwork({ publications, authorName, fullScreen = false, 
         <svg
           ref={svgRef}
           className="w-full h-full"
+          role="img"
+          aria-label={`Co-author network graph${authorName ? ` for ${authorName}` : ''}: nodes are co-authors, lines are shared publications`}
         />
       </div>
 

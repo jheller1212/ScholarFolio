@@ -1,6 +1,8 @@
-import React, { useState, useCallback, useEffect, useRef } from 'react';
+import React, { useId, useState, useCallback, useEffect, useRef } from 'react';
 import { Search, AlertCircle, BookOpen } from 'lucide-react';
 import DOMPurify from 'dompurify';
+import { scholarService } from '../services/scholar';
+import { parseResearcherIdentifier, resolveOrcidToOpenAlexToken } from '../services/openalex/identifiers';
 
 interface SearchBarProps {
   onSearch: (url: string) => void;
@@ -12,8 +14,11 @@ interface SearchBarProps {
 export function SearchBar({ onSearch, isLoading = false, compact = false, error: externalError }: SearchBarProps) {
   const [input, setInput] = useState('');
   const [localError, setLocalError] = useState<string | null>(null);
+  const [resolving, setResolving] = useState(false);
   const [progress, setProgress] = useState(0);
   const progressRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const inputId = useId();
+  const errorId = `${inputId}-error`;
 
   const error = externalError || localError;
 
@@ -33,11 +38,9 @@ export function SearchBar({ onSearch, isLoading = false, compact = false, error:
         clearInterval(progressRef.current);
         progressRef.current = null;
       }
-      if (progress > 0) {
-        setProgress(100);
-        const timeout = setTimeout(() => setProgress(0), 500);
-        return () => clearTimeout(timeout);
-      }
+      setProgress(prev => (prev > 0 ? 100 : prev));
+      const timeout = setTimeout(() => setProgress(0), 500);
+      return () => clearTimeout(timeout);
     }
     return () => {
       if (progressRef.current) {
@@ -53,31 +56,40 @@ export function SearchBar({ onSearch, isLoading = false, compact = false, error:
     setLocalError(null);
 
     if (!trimmed) {
-      setLocalError('Please paste a Google Scholar profile URL');
+      setLocalError('Paste a Google Scholar profile URL, an ORCID iD or an OpenAlex author link');
       return;
     }
 
     const sanitized = DOMPurify.sanitize(trimmed);
 
-    try {
-      const urlObj = new URL(sanitized);
-
-      if (!urlObj.hostname.includes('scholar.google.')) {
-        setLocalError('Please use a Google Scholar URL (scholar.google.com)');
-        return;
-      }
-
-      const userId = urlObj.searchParams.get('user');
-      if (!userId || userId.length < 12) {
-        setLocalError('Invalid Google Scholar URL. Missing or invalid user ID.');
-        return;
-      }
-
-      const normalizedUrl = `https://scholar.google.com/citations?user=${encodeURIComponent(userId)}`;
+    // One recogniser for pasted profile links, shared with the name search.
+    const normalizedUrl = scholarService.scholarProfileUrlFrom(sanitized);
+    if (normalizedUrl) {
       onSearch(normalizedUrl);
-    } catch {
-      setLocalError('Invalid URL. Please paste a valid Google Scholar profile URL.');
+      return;
     }
+    // No Google Scholar profile? An ORCID iD or OpenAlex author link builds the
+    // portfolio from open data instead (never costs a lookup).
+    const ident = parseResearcherIdentifier(sanitized);
+    if (ident?.kind === 'openalex') {
+      onSearch(ident.token);
+      return;
+    }
+    if (ident?.kind === 'orcid') {
+      setResolving(true);
+      resolveOrcidToOpenAlexToken(ident.orcid)
+        .then(token => {
+          if (token) onSearch(token);
+          else setLocalError(`OpenAlex has no published work linked to ORCID ${ident.orcid} yet. Try searching by name instead.`);
+        })
+        .finally(() => setResolving(false));
+      return;
+    }
+    if (!/scholar\.google\./i.test(sanitized)) {
+      setLocalError('Use a Google Scholar profile URL, an ORCID iD (0000-0000-0000-0000) or an OpenAlex author link');
+      return;
+    }
+    setLocalError('Invalid Google Scholar URL. Missing or invalid user ID.');
   }, [input, onSearch]);
 
   const handleInputChange = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
@@ -95,23 +107,28 @@ export function SearchBar({ onSearch, isLoading = false, compact = false, error:
     <form onSubmit={handleSubmit} className="w-full">
       <div className="relative search-focus-glow rounded-lg transition-all">
         {error && (
-          <div className="absolute -top-6 left-0 right-0 text-xs text-[#64748b] flex items-center">
-            <AlertCircle className="h-3.5 w-3.5 mr-1" />
+          <div id={errorId} role="alert" className="absolute -top-6 left-0 right-0 text-xs text-red-700 dark:text-red-400 flex items-center">
+            <AlertCircle className="h-3.5 w-3.5 mr-1" aria-hidden="true" />
             <span>{error}</span>
           </div>
         )}
+        <label htmlFor={inputId} className="sr-only">Google Scholar profile URL, ORCID iD or OpenAlex author link</label>
         <input
-          type="url"
+          id={inputId}
+          aria-invalid={!!error}
+          aria-describedby={error ? errorId : undefined}
+          type="text"
+          inputMode="url"
           value={input}
           onChange={handleInputChange}
-          placeholder="Paste Google Scholar profile URL..."
-          disabled={isLoading}
+          placeholder="Google Scholar URL, ORCID iD or OpenAlex link…"
+          disabled={isLoading || resolving}
           className={`w-full ${
             compact
               ? 'py-1.5 pl-9 pr-24 text-xs'
               : 'py-3 pl-12 pr-28 text-sm'
           } text-gray-700 dark:text-gray-200 bg-white dark:bg-slate-800 border ${
-            error ? 'border-[#64748b] focus:border-[#2d7d7d] focus:ring-[#2d7d7d]/20' : 'border-gray-200 dark:border-slate-600 focus:border-[#2d7d7d] focus:ring-[#2d7d7d]/20'
+            error ? 'border-red-400 dark:border-red-500 focus:border-[#2d7d7d] focus:ring-[#2d7d7d]/20' : 'border-gray-200 dark:border-slate-600 focus:border-[#2d7d7d] focus:ring-[#2d7d7d]/20'
           } rounded-lg focus:outline-none focus:ring-2 transition-all`}
           autoComplete="off"
           spellCheck="false"
@@ -119,7 +136,7 @@ export function SearchBar({ onSearch, isLoading = false, compact = false, error:
         <div className={`absolute ${
           compact ? 'left-3 top-2' : 'left-4 top-3.5'
         } flex items-center justify-center`}>
-          <Search className={`h-5 w-5 ${error ? 'text-[#64748b]' : 'gradient-icon'}`} />
+          <Search className={`h-5 w-5 ${error ? 'text-red-500' : 'gradient-icon'}`} aria-hidden="true" />
         </div>
         <button
           type="submit"

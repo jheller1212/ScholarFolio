@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { useFocusTrap } from '../hooks/useFocusTrap';
 import { Coins, Heart, Shield, LogOut, User, ChevronDown, Trash2, Loader2, Download, Mail } from 'lucide-react';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { AuthButton } from './AuthButton';
@@ -28,6 +29,14 @@ export function AuthHeaderControls({ onBuyCredits, onAdmin, anonSearchesUsed = 0
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [deleteConfirmText, setDeleteConfirmText] = useState('');
   const [exporting, setExporting] = useState(false);
+
+  const closeDeleteDialog = () => {
+    if (deleting) return;
+    setShowDeleteConfirm(false);
+    setDeleteError(null);
+    setDeleteConfirmText('');
+  };
+  const deleteDialogRef = useFocusTrap(closeDeleteDialog, showDeleteConfirm);
 
   useEffect(() => {
     if (!isAdmin) return;
@@ -94,8 +103,14 @@ export function AuthHeaderControls({ onBuyCredits, onAdmin, anonSearchesUsed = 0
     return (
       <div className="flex items-center gap-2">
         {anonSearchesUsed > 0 && (
-          <span className="hidden sm:inline text-[10px] text-gray-400 whitespace-nowrap">
-            {Math.max(0, anonFreeLimit - anonSearchesUsed)}/{anonFreeLimit} free
+          // Visible on phones too: it is the only warning before the sign-up wall.
+          <span
+            className="text-[10px] sm:text-[11px] text-gray-500 dark:text-gray-400 whitespace-nowrap"
+            aria-label={`${Math.max(0, anonFreeLimit - anonSearchesUsed)} of ${anonFreeLimit} free lookups left`}
+            title="Free profile lookups left before signing up. Cached profiles and direct links are always free."
+          >
+            <span className="sm:hidden">{Math.max(0, anonFreeLimit - anonSearchesUsed)} free</span>
+            <span className="hidden sm:inline">{Math.max(0, anonFreeLimit - anonSearchesUsed)}/{anonFreeLimit} free</span>
           </span>
         )}
         <AuthButton />
@@ -124,7 +139,10 @@ export function AuthHeaderControls({ onBuyCredits, onAdmin, anonSearchesUsed = 0
 
       <DropdownMenu.Root>
         <DropdownMenu.Trigger asChild>
-          <button className="flex items-center gap-1.5 px-2 py-1.5 text-xs text-gray-600 hover:bg-gray-100 dark:hover:bg-gray-800 rounded-lg transition-colors outline-none">
+          <button
+            className="flex items-center gap-1.5 px-2 py-1.5 text-xs text-gray-600 hover:bg-gray-100 dark:hover:bg-gray-800 rounded-lg transition-colors outline-none focus-visible:ring-2 focus-visible:ring-[#2d7d7d]"
+            aria-label="Account menu"
+          >
             <div className="flex h-6 w-6 items-center justify-center rounded-full bg-[#2d7d7d]/10">
               <User className="h-3.5 w-3.5 text-[#2d7d7d]" />
             </div>
@@ -222,17 +240,24 @@ export function AuthHeaderControls({ onBuyCredits, onAdmin, anonSearchesUsed = 0
       {showEmailPrefs && <EmailPreferencesModal onClose={() => setShowEmailPrefs(false)} />}
 
       {showDeleteConfirm && (
-        <div className="fixed inset-0 z-[9999] flex items-center justify-center overflow-y-auto p-4 bg-black/50 backdrop-blur-sm" onClick={() => { if (!deleting) { setShowDeleteConfirm(false); setDeleteError(null); setDeleteConfirmText(''); } }}>
-          <div className="bg-white dark:bg-gray-900 rounded-xl shadow-2xl border border-gray-200 dark:border-gray-700 p-6 max-w-sm w-full m-auto" onClick={e => e.stopPropagation()}>
-            <h3 className="text-base font-semibold text-gray-900 dark:text-gray-100 mb-2">Delete your account?</h3>
+        <div
+          className="fixed inset-0 z-[9999] flex items-center justify-center overflow-y-auto p-4 bg-black/50 backdrop-blur-sm"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="delete-account-title"
+          onClick={closeDeleteDialog}
+        >
+          <div ref={deleteDialogRef} className="bg-white dark:bg-gray-900 rounded-xl shadow-2xl border border-gray-200 dark:border-gray-700 p-6 max-w-sm w-full m-auto" onClick={e => e.stopPropagation()}>
+            <h3 id="delete-account-title" className="text-base font-semibold text-gray-900 dark:text-gray-100 mb-2">Delete your account?</h3>
             <p className="text-sm text-gray-600 dark:text-gray-400 mb-4">
               This will permanently delete your account, credits, and all associated data. This action cannot be undone.
             </p>
             <div className="mb-4">
-              <label className="block text-sm text-gray-600 dark:text-gray-400 mb-1.5">
+              <label htmlFor="delete-account-confirm" className="block text-sm text-gray-600 dark:text-gray-400 mb-1.5">
                 Type <span className="font-mono font-semibold text-red-600">DELETE</span> to confirm
               </label>
               <input
+                id="delete-account-confirm"
                 type="text"
                 value={deleteConfirmText}
                 onChange={e => setDeleteConfirmText(e.target.value)}
@@ -248,7 +273,7 @@ export function AuthHeaderControls({ onBuyCredits, onAdmin, anonSearchesUsed = 0
             )}
             <div className="flex gap-3 justify-end">
               <button
-                onClick={() => { setShowDeleteConfirm(false); setDeleteError(null); setDeleteConfirmText(''); }}
+                onClick={closeDeleteDialog}
                 disabled={deleting}
                 className="px-4 py-2 text-sm font-medium text-gray-700 dark:text-gray-300 bg-gray-100 dark:bg-gray-800 hover:bg-gray-200 dark:hover:bg-gray-700 rounded-lg transition-colors disabled:opacity-50"
               >

@@ -195,7 +195,7 @@ export async function fetchPIndexWorks(authorId: string): Promise<PIndexWork[]> 
  */
 export async function computePIndexFromWorks(
   works: PIndexWork[],
-  authorId: string,
+  _authorId: string,
   onProgress?: (pct: number, status: string) => void
 ): Promise<PIndexResult | null> {
   if (works.length === 0) return null;

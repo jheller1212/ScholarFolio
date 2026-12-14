@@ -1,8 +1,8 @@
 {
   "compilerOptions": {
-    "target": "ES2020",
+    "target": "ES2022",
     "useDefineForClassFields": true,
-    "lib": ["ES2020", "DOM", "DOM.Iterable"],
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
     "module": "ESNext",
     "skipLibCheck": true,
 
@@ -20,9 +20,8 @@
     "noUnusedParameters": true,
     "noFallthroughCasesInSwitch": true,
 
-    /* describe/it/expect in src/services/metrics/__tests__, chrome.* in the
-       browser-extension entry points (src/background.ts, src/content.tsx) */
-    "types": ["vitest/globals", "chrome"]
+    /* describe/it/expect globals in the vitest files under src */
+    "types": ["vitest/globals"]
   },
   "include": ["src"]
 }

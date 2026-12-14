@@ -9,6 +9,7 @@ import { AuthLegalNotice } from './AuthLegalNotice';
 import { OrcidIcon } from './OrcidIcon';
 import { DIGEST_SIGNUP_LABEL } from '../lib/digestConsent';
 import { MONTHLY_FREE_LOOKUPS } from '../lib/constants';
+import { useFocusTrap } from '../hooks/useFocusTrap';
 
 export function AuthButton() {
   const { user, loading, signIn, signUp, signInWithGoogle } = useAuth();
@@ -23,6 +24,8 @@ export function AuthButton() {
   const [emailOptIn, setEmailOptIn] = useState(false);
   const [resetSent, setResetSent] = useState(false);
   const [sendingReset, setSendingReset] = useState(false);
+  const closeModal = () => setShowModal(false);
+  const cardRef = useFocusTrap(closeModal, showModal);
 
   if (loading) return null;
 
@@ -102,19 +105,26 @@ export function AuthButton() {
         <button
           onClick={() => openModal(true)}
           className="hidden sm:flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-white bg-[#2d7d7d] hover:bg-[#1f5c5c] rounded-lg transition-colors"
+          title={`Free account: ${MONTHLY_FREE_LOOKUPS} fresh lookups a month and a permanent profile URL`}
         >
           Sign up
         </button>
       </div>
 
       {showModal && createPortal(
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4" onClick={() => setShowModal(false)}>
-          <div className="bg-white rounded-xl shadow-xl max-w-sm w-full p-6" onClick={e => e.stopPropagation()}>
+        <div
+          className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="auth-modal-title"
+          onClick={closeModal}
+        >
+          <div ref={cardRef} className="bg-white dark:bg-gray-900 rounded-xl shadow-xl max-w-sm w-full p-6" onClick={e => e.stopPropagation()}>
             <div className="flex items-center justify-between mb-6">
-              <h2 className="text-lg font-semibold text-gray-900">
+              <h2 id="auth-modal-title" className="text-lg font-semibold text-gray-900 dark:text-gray-100">
                 {isSignUp ? 'Create account' : 'Sign in'}
               </h2>
-              <button onClick={() => setShowModal(false)} className="text-gray-400 hover:text-gray-600">
+              <button onClick={closeModal} className="text-gray-400 hover:text-gray-600 dark:hover:text-gray-300" aria-label="Close">
                 <X className="h-5 w-5" />
               </button>
             </div>
@@ -146,7 +156,7 @@ export function AuthButton() {
               }}
               className="w-full flex items-center justify-center gap-2 py-2.5 text-sm font-medium text-gray-700 bg-white border border-gray-200 rounded-lg hover:bg-gray-50 transition-colors"
             >
-              <svg className="h-4 w-4" viewBox="0 0 24 24">
+              <svg className="h-4 w-4" viewBox="0 0 24 24" aria-hidden="true">
                 <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92a5.06 5.06 0 0 1-2.2 3.32v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.1z"/>
                 <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"/>
                 <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z"/>
@@ -160,7 +170,7 @@ export function AuthButton() {
               onClick={() => {
                 if (isSignUp && emailOptIn) setPendingEmailConsent({ digest_opt_in: true }, 'signup');
                 else clearPendingEmailConsent();
-                startOrcidSignIn();
+                startOrcidSignIn().then(r => { if (r.error) setError(r.error); });
               }}
               className="w-full flex items-center justify-center gap-2 py-2.5 text-sm font-medium text-gray-700 bg-white border border-gray-200 rounded-lg hover:bg-gray-50 transition-colors mt-2"
             >
@@ -184,7 +194,7 @@ export function AuthButton() {
                   We sent a confirmation link to <strong>{email}</strong>
                 </p>
                 <button
-                  onClick={() => setShowModal(false)}
+                  onClick={closeModal}
                   className="mt-4 px-4 py-2 text-sm bg-[#2d7d7d] text-white rounded-lg hover:bg-[#1f5c5c]"
                 >
                   Got it
@@ -193,8 +203,9 @@ export function AuthButton() {
             ) : (
               <form onSubmit={handleSubmit} className="space-y-4">
                 <div>
-                  <label className="block text-xs font-medium text-gray-700 mb-1">Email</label>
+                  <label htmlFor="auth-email" className="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1">Email</label>
                   <input
+                    id="auth-email"
                     type="email"
                     value={email}
                     onChange={e => setEmail(e.target.value)}
@@ -204,9 +215,10 @@ export function AuthButton() {
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-gray-700 mb-1">Password</label>
+                  <label htmlFor="auth-password" className="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1">Password</label>
                   <div className="relative">
                     <input
+                      id="auth-password"
                       type={showPassword ? 'text' : 'password'}
                       value={password}
                       onChange={e => setPassword(e.target.value)}
@@ -219,6 +231,7 @@ export function AuthButton() {
                       type="button"
                       onClick={() => setShowPassword(!showPassword)}
                       className="absolute right-3 top-2.5 text-gray-400 hover:text-gray-600"
+                      aria-label={showPassword ? 'Hide password' : 'Show password'}
                     >
                       {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                     </button>
@@ -261,7 +274,7 @@ export function AuthButton() {
                 )}
 
                 {error && (
-                  <p className="text-xs text-red-600 bg-red-50 px-3 py-2 rounded-lg">{error}</p>
+                  <p className="text-xs text-red-600 bg-red-50 px-3 py-2 rounded-lg" role="alert">{error}</p>
                 )}
 
                 <button

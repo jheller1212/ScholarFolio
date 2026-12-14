@@ -7,6 +7,7 @@ import {
   fundingEntries, labelValueParagraph, placeholderParagraph, publicationEntries, sectionHeading, subHeading,
 } from './docx';
 import { selectKeyOutputs, stripMarkdown } from './format';
+import { formatFamilyFirst } from '../names';
 
 // ERC Curriculum Vitae and Track Record (max. 4 pages per PI).
 // Since the 2025 calls the ERC no longer uses PI profiles; the template has three
@@ -35,7 +36,7 @@ export function buildErc(
 
   // 1. Personal details
   p.push(sectionHeading('Personal Details'));
-  p.push(labelValueParagraph('Family name, First name', data.name));
+  p.push(labelValueParagraph('Family name, First name', formatFamilyFirst(data.name)));
   p.push(labelValueParagraph('Researcher unique identifier(s)', orcidId ? `ORCID ${orcidId}` : '[ORCID, Research ID, …]'));
   p.push(placeholderParagraph('URL for website: [add]'));
 

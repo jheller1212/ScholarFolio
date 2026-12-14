@@ -5,6 +5,7 @@ import {
   getCareerSpan,
   getTopVenues,
   getProductivityPhase,
+  productivityWindows,
   getMostCitedPaper,
   parseAffiliation,
   extractTitleThemes,
@@ -136,29 +137,44 @@ export function generateNarrativeParagraphs(data: Author, pIndexResult?: PIndexR
     }
     paragraphs.push(impactParagraph);
 
-    // Productivity & trend paragraph — with specific publication rate numbers
+    // Productivity & trend paragraph — with specific publication rate numbers.
+    // Both windows are three COMPLETE years (the current year is still
+    // accumulating), so each rate divides a three-year count by three.
     const currentYear = new Date().getFullYear();
-    const recentYearPubs = publications.filter(p => p.year >= currentYear - 3 && p.year <= currentYear);
-    const olderYearPubs = publications.filter(p => p.year >= currentYear - 6 && p.year < currentYear - 3);
-    const recentRate = recentYearPubs.length > 0 ? (recentYearPubs.length / 3).toFixed(1) : '0';
-    const olderRate = olderYearPubs.length > 0 ? (olderYearPubs.length / 3).toFixed(1) : '0';
+    const { recent, older } = productivityWindows(currentYear);
+    const inWindow = (w: { from: number; to: number }) => publications.filter(p => p.year >= w.from && p.year <= w.to).length;
+    const recentCount = inWindow(recent);
+    const olderCount = inWindow(older);
+    const recentRate = recentCount > 0 ? (recentCount / 3).toFixed(1) : '0';
+    const olderRate = olderCount > 0 ? (olderCount / 3).toFixed(1) : '0';
+    const recentLabel = `${recent.from}–${recent.to}`;
+    const olderLabel = `${older.from}–${older.to}`;
 
     let trendParagraph = '';
     if (phase === 'accelerating') {
-      trendParagraph = `${lastNameCap}'s publication output has been accelerating, averaging **${recentRate}** publications per year recently compared to **${olderRate}** in the preceding period.`;
+      trendParagraph = `${lastNameCap}'s publication output has been accelerating, averaging **${recentRate}** publications per year over ${recentLabel} compared to **${olderRate}** over ${olderLabel}.`;
     } else if (phase === 'steady') {
-      trendParagraph = `${lastNameCap} maintains a steady publication pace of approximately **${recentRate}** publications per year, indicating a sustained and active research program.`;
+      trendParagraph = `${lastNameCap} maintains a steady publication pace of approximately **${recentRate}** publications per year over ${recentLabel}, indicating a sustained and active research program.`;
     } else if (phase === 'decelerating') {
-      trendParagraph = `${lastNameCap}'s recent publication rate has slowed to **${recentRate}** per year, compared to **${olderRate}** in the preceding three-year period.`;
+      trendParagraph = `${lastNameCap}'s publication rate over ${recentLabel} was **${recentRate}** per year, compared to **${olderRate}** over ${olderLabel}.`;
     } else if (phase === 'emerging') {
       trendParagraph = `${lastNameCap} appears to be in the early stages of ${pn.possessive} publication career.`;
+    } else if (phase === 'resumed') {
+      const sinceCount = publications.filter(p => p.year >= recent.from && p.year <= currentYear).length;
+      trendParagraph = `After no indexed publications over ${olderLabel}, ${lastNameCap} has **${sinceCount}** publication${sinceCount !== 1 ? 's' : ''} dated ${recent.from} or later.`;
     } else if (phase === 'inactive') {
-      trendParagraph = 'There are no publications in the most recent three years in the indexed record.';
+      trendParagraph = `There are no publications dated ${recent.from} or later in the indexed record.`;
     }
 
     if (Math.abs(metrics.citationGrowthRate) >= 2) {
       const growthDirection = metrics.citationGrowthRate > 0 ? 'growing' : 'declining';
-      trendParagraph += ` Citations have been ${growthDirection} at an average rate of ${Math.abs(metrics.citationGrowthRate)}% per year over the last three complete years.`;
+      // Name the window the deltas actually cover: each delta is keyed by its
+      // later year, so the window starts one year before the earliest key.
+      const deltaYears = Object.keys(metrics.yearlyGrowthRates ?? {}).map(Number).filter(Number.isFinite);
+      const window = deltaYears.length > 0
+        ? `over ${Math.min(...deltaYears) - 1}–${Math.max(...deltaYears)}`
+        : 'over recent complete years';
+      trendParagraph += ` Citations have been ${growthDirection} at an average rate of ${Math.abs(metrics.citationGrowthRate)}% per year ${window}.`;
     } else if (metrics.citationGrowthRate !== 0 && totalCitations > 0) {
       trendParagraph += ' Citation rates have remained relatively stable in recent years.';
     }

@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import type { LucideIcon } from 'lucide-react';
+import { ChevronRight, type LucideIcon } from 'lucide-react';
 
 export interface ProfileTab<T extends string> {
   id: T;
@@ -26,6 +26,27 @@ export function ProfileTabs<T extends string>({ tabs, activeTab, onSelect, panel
   const tabsRef = useRef<(HTMLButtonElement | null)[]>([]);
   const scrollerRef = useRef<HTMLDivElement>(null);
   const [indicator, setIndicator] = useState({ left: 0, width: 0 });
+  // On phones the strip is wider than the screen; a fade + chevron says so.
+  const [overflowRight, setOverflowRight] = useState(false);
+  const [overflowLeft, setOverflowLeft] = useState(false);
+
+  const updateOverflow = useCallback(() => {
+    const el = scrollerRef.current;
+    if (!el) return;
+    setOverflowRight(el.scrollWidth - el.clientWidth - el.scrollLeft > 4);
+    setOverflowLeft(el.scrollLeft > 4);
+  }, []);
+
+  useEffect(() => {
+    updateOverflow();
+    const el = scrollerRef.current;
+    el?.addEventListener('scroll', updateOverflow, { passive: true });
+    window.addEventListener('resize', updateOverflow);
+    return () => {
+      el?.removeEventListener('scroll', updateOverflow);
+      window.removeEventListener('resize', updateOverflow);
+    };
+  }, [updateOverflow, tabs]);
 
   const updateIndicator = useCallback(() => {
     const el = tabsRef.current[tabs.findIndex(t => t.id === activeTab)];
@@ -69,7 +90,24 @@ export function ProfileTabs<T extends string>({ tabs, activeTab, onSelect, panel
   };
 
   return (
-    <div ref={scrollerRef} className="mb-6 -mx-4 px-4 overflow-x-auto scrollbar-hide">
+    <div className="relative mb-6 -mx-4">
+      {overflowLeft && (
+        <div className="pointer-events-none absolute inset-y-0 left-0 w-8 bg-gradient-to-r from-[#f8fafc] dark:from-slate-900 to-transparent z-10" aria-hidden="true" />
+      )}
+      {overflowRight && (
+        <>
+          <div className="pointer-events-none absolute inset-y-0 right-0 w-14 bg-gradient-to-l from-[#f8fafc] dark:from-slate-900 to-transparent z-10" aria-hidden="true" />
+          <button
+            type="button"
+            onClick={() => scrollerRef.current?.scrollBy({ left: 160, behavior: 'smooth' })}
+            className="absolute right-1 top-1/2 -translate-y-1/2 z-20 flex items-center justify-center w-8 h-8 rounded-full bg-white dark:bg-slate-700 shadow border border-gray-200 dark:border-slate-600 text-gray-600 dark:text-gray-300"
+            aria-label="Scroll to more sections"
+          >
+            <ChevronRight className="h-4 w-4" aria-hidden="true" />
+          </button>
+        </>
+      )}
+    <div ref={scrollerRef} className="px-4 overflow-x-auto scrollbar-hide">
       <div className="relative flex gap-1 p-1 bg-gray-100/80 dark:bg-slate-800 rounded-xl w-max" role="tablist" aria-label="Profile sections">
         <div
           className="tab-indicator absolute top-1 h-[calc(100%-8px)] bg-white dark:bg-slate-700 rounded-lg shadow-sm z-0"
@@ -88,7 +126,7 @@ export function ProfileTabs<T extends string>({ tabs, activeTab, onSelect, panel
               tabIndex={selected ? 0 : -1}
               onClick={() => onSelect(tab.id)}
               onKeyDown={e => handleKeyDown(e, i)}
-              className={`relative z-10 flex items-center gap-1.5 px-3 sm:px-4 py-2 text-xs font-medium rounded-lg transition-colors whitespace-nowrap ${
+              className={`relative z-10 flex items-center gap-1.5 px-3 sm:px-4 py-2 min-h-[40px] sm:min-h-0 text-xs font-medium rounded-lg transition-colors whitespace-nowrap ${
                 selected
                   ? 'text-gray-900 dark:text-gray-100'
                   : 'text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200'
@@ -104,6 +142,7 @@ export function ProfileTabs<T extends string>({ tabs, activeTab, onSelect, panel
           );
         })}
       </div>
+    </div>
     </div>
   );
 }

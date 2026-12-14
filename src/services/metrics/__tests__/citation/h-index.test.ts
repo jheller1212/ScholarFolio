@@ -39,5 +39,19 @@ describe('h-index calculations', () => {
     test('should handle empty publications', () => {
       expect(calculateH5Index([])).toBe(0);
     });
+
+    test('is not capped: 200 recent papers with 100+ citations give h5 ≥ 100', () => {
+      const prolific: Publication[] = Array.from({ length: 200 }, (_, i) => ({
+        title: `Recent ${i}`,
+        authors: [],
+        venue: '',
+        year: currentYear - (i % 5),
+        citations: 100 + i,
+        url: '',
+      }));
+      expect(calculateH5Index(prolific)).toBeGreaterThanOrEqual(100);
+      // Exactly: 200 papers with ≥100 citations each, the k-th best has 299-k+1 ≥ k up to k=150.
+      expect(calculateH5Index(prolific)).toBe(150);
+    });
   });
 });

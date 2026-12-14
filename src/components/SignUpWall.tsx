@@ -7,6 +7,7 @@ import { AuthLegalNotice } from './AuthLegalNotice';
 import { OrcidIcon } from './OrcidIcon';
 import { DIGEST_SIGNUP_LABEL } from '../lib/digestConsent';
 import { ANON_FREE_LOOKUPS, MONTHLY_FREE_LOOKUPS } from '../lib/constants';
+import { useFocusTrap } from '../hooks/useFocusTrap';
 
 /**
  * How the wall was closed. The caller keeps the visitor's pending intent
@@ -33,6 +34,7 @@ export function SignUpWall({ onClose, claimSlug }: SignUpWallProps) {
   const [emailOptIn, setEmailOptIn] = useState(false);
 
   const dismiss = () => onClose(confirmSent ? 'awaiting-confirmation' : 'dismissed');
+  const cardRef = useFocusTrap(dismiss);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -77,9 +79,8 @@ export function SignUpWall({ onClose, claimSlug }: SignUpWallProps) {
       aria-modal="true"
       aria-labelledby="signup-wall-title"
       onClick={dismiss}
-      onKeyDown={e => { if (e.key === 'Escape') dismiss(); }}
     >
-      <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-2xl max-w-sm w-full p-6 modal-card" onClick={e => e.stopPropagation()}>
+      <div ref={cardRef} className="bg-white dark:bg-gray-900 rounded-2xl shadow-2xl max-w-sm w-full p-6 modal-card" onClick={e => e.stopPropagation()}>
         <div className="flex items-center justify-between mb-4">
           <h2 id="signup-wall-title" className="text-lg font-semibold text-gray-900 dark:text-gray-100">
             {confirmSent
@@ -130,7 +131,7 @@ export function SignUpWall({ onClose, claimSlug }: SignUpWallProps) {
                 onClick={() => {
                   if (isSignUp && emailOptIn) setPendingEmailConsent({ digest_opt_in: true }, 'signup-wall');
                   else clearPendingEmailConsent();
-                  startOrcidSignIn();
+                  startOrcidSignIn().then(r => { if (r.error) setError(r.error); });
                 }}
                 className="w-full flex items-center justify-center gap-2 py-2.5 mb-2 text-sm font-medium text-gray-700 bg-white border border-gray-200 rounded-lg hover:bg-gray-50 transition-colors"
               >

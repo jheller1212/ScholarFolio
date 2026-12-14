@@ -70,10 +70,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     if (!error && data) {
       setCredits(data.credits_remaining);
+    } else if (error) {
+      // A transient fetch failure is not "no lookups left": keep the balance
+      // unknown (null) so the UI never opens the support wall on a guess. The
+      // server enforces the allowance on the next lookup either way.
+      logError({ category: 'auth', message: `Credit fetch failed: ${error.message}`, component: 'AuthContext', action: 'fetch-credits', context: { code: error.code } });
+      setCredits(null);
     } else {
-      if (error) {
-        logError({ category: 'auth', message: `Credit fetch failed: ${error.message}`, component: 'AuthContext', action: 'fetch-credits', context: { code: error.code } });
-      }
+      // No row yet (brand-new account before the trigger ran): nothing to spend.
       setCredits(0);
     }
   };
@@ -180,6 +184,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   );
 }
 
+// eslint-disable-next-line react-refresh/only-export-components -- hook lives with its provider
 export function useAuth() {
   const context = useContext(AuthContext);
   if (!context) {

@@ -8,13 +8,13 @@
 export function foldNamePunctuation(name: string): string {
   return name
     // hyphen/dash family → ASCII hyphen
-    .replace(/[‐‑‒–—―−﹘﹣－]/g, '-')
+    .replace(/[\u2010\u2011\u2012\u2013\u2014\u2015\u2212\uFE58\uFE63\uFF0D]/g, '-')
     // apostrophe family → ASCII apostrophe (O’Brien vs O'Brien)
-    .replace(/[‘’‚‛ʼ′]/g, "'")
+    .replace(/[\u2018\u2019\u201A\u201B\u02BC\u2032]/g, "'")
     // soft hyphen and zero-width characters carry no meaning in a name
-    .replace(/[­​‌‍﻿]/g, '')
+    .replace(/\u00AD|\u200B|\u200C|\u200D|\uFEFF/g, '')
     // exotic spaces → plain space
-    .replace(/[    ]/g, ' ')
+    .replace(/[\u00A0\u1680\u2000-\u200A\u202F\u205F\u3000]/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
 }
@@ -31,7 +31,28 @@ export function isRealAuthorName(name: string): boolean {
   if (/^[.…\s]+$/.test(s)) return false;            // "...", "…", ". . ."
   if (/^et\.?\s*al\.?$/i.test(s)) return false;          // "et al", "et al."
   if (/^and\s+others$/i.test(s)) return false;
+  if (isUnknownAuthorPlaceholder(s)) return false;       // "Unknown", "Unknown author"
   return /\p{L}/u.test(s);                                // must contain a letter
+}
+
+/**
+ * Whether an author-list entry is Google Scholar's truncation marker ("...",
+ * "et al.") — a stand-in for real but hidden authors. Such a list has MORE
+ * authors than entries, so its length must not be used as an author count.
+ */
+export function isTruncationMarker(name: string): boolean {
+  const s = foldNamePunctuation(name || '').trim();
+  if (!s) return false;
+  return /^[.…\s]+$/.test(s) || /^et\.?\s*al\.?$/i.test(s) || /^and\s+others$/i.test(s);
+}
+
+/**
+ * Placeholder strings some sources emit when the author is not known. They
+ * are not people and must not be counted as authors at all.
+ */
+export function isUnknownAuthorPlaceholder(name: string): boolean {
+  const s = (name || '').trim();
+  return /^(unknown|unknown\s+author|n\/?a)$/i.test(s);
 }
 
 /**
@@ -153,6 +174,22 @@ export function extractLastName(fullName: string): string {
   }
 
   return nameParts[nameParts.length - 1];
+}
+
+/**
+ * "Family name, First name" as funder CV templates ask for it:
+ *   "Ada Lovelace"      → "Lovelace, Ada"
+ *   "Ko de Ruyter"      → "de Ruyter, Ko"
+ *   "García López, José" → unchanged (already inverted)
+ *   "Madonna"           → "Madonna"
+ */
+export function formatFamilyFirst(fullName: string): string {
+  const name = foldNamePunctuation(fullName || '');
+  if (!name) return '';
+  if (name.includes(',')) return name;
+  const last = extractLastName(name);
+  const given = name.slice(0, name.length - last.length).trim();
+  return given ? `${last}, ${given}` : last;
 }
 
 const LAST_NAME_PREFIXES = ['van ', 'von ', 'de ', 'del ', 'della ', 'di ', 'da ', 'dos ', 'das ', 'du ', 'den ', 'der ', 'la ', 'le ', 'el ', 'al-'];

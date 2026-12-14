@@ -10,7 +10,9 @@ import { approveMerge, proposeMerge } from "./merge.ts";
  * ORCID iD, that the profile is theirs:
  *   - OpenAlex profiles carry an ORCID directly → compare to the user's ORCID.
  *   - Google Scholar profiles have no ORCID → resolve the user's ORCID to its
- *     OpenAlex author record and require the display name to match the profile.
+ *     OpenAlex author record and require it to match the profile as cached
+ *     server-side in scholar_cache (name and publication titles). The name the
+ *     client sends is never used as evidence: it is attacker-controlled.
  * Profiles that cannot be matched this way are NOT self-claimable here; they fall
  * back to admin review (unchanged). Only users with an account + a linked ORCID
  * can reach this path.
@@ -93,14 +95,68 @@ function isValidSlug(slug: string): boolean {
   return /^[a-z0-9][a-z0-9-]{1,38}[a-z0-9]$/.test(slug) && !RESERVED_SLUGS.has(slug);
 }
 
-/** Loose person-name match (last name equal, first initials compatible). */
-function namesMatch(a: string, b: string): boolean {
-  const norm = (s: string) =>
-    s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[.,]/g, "").trim().split(/\s+/).filter(Boolean);
-  const an = norm(a), bn = norm(b);
-  if (an.length === 0 || bn.length === 0) return false;
-  if (an[an.length - 1] !== bn[bn.length - 1]) return false; // last names must match
-  return an[0][0] === bn[0][0]; // first initials must match
+const normName = (s: string) =>
+  s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[.,]/g, "").trim().split(/\s+/).filter(Boolean);
+
+/**
+ * Person-name match strength.
+ *   "full"    — last names equal and the full first name is equal on both sides.
+ *   "initial" — last names equal but at least one side only has a first initial
+ *               (e.g. "J Heller" vs "Jonas Heller"): weak, see isVerifiedOwner.
+ *   "none"    — last names differ or first initials differ.
+ */
+function nameMatchStrength(a: string, b: string): "full" | "initial" | "none" {
+  const an = normName(a), bn = normName(b);
+  if (an.length === 0 || bn.length === 0) return "none";
+  if (an[an.length - 1] !== bn[bn.length - 1]) return "none"; // last names must match
+  if (an[0][0] !== bn[0][0]) return "none"; // first initials must match
+  if (an[0].length > 1 && bn[0].length > 1) return an[0] === bn[0] ? "full" : "none";
+  return "initial";
+}
+
+/** Publication title normalised for overlap matching (case, punctuation, spacing). */
+function normTitle(t: unknown): string {
+  return String(t ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ").trim();
+}
+
+/** Number of distinct cached-profile titles that also appear among the ORCID's OpenAlex works. */
+function titleOverlap(oaTitles: unknown[], cachedTitles: unknown[]): number {
+  const oa = new Set(oaTitles.map(normTitle).filter((t) => t.length >= 10));
+  const seen = new Set<string>();
+  for (const t of cachedTitles.map(normTitle)) if (t.length >= 10 && oa.has(t)) seen.add(t);
+  return seen.size;
+}
+
+/**
+ * Ownership rule for a Google Scholar profile (which carries no ORCID):
+ * the ORCID's OpenAlex author must match the SERVER-SIDE cached profile by
+ *   (a) full first name + last name, or
+ *   (b) first initial + last name AND at least 2 publication titles shared
+ *       between the ORCID's OpenAlex works and the cached profile.
+ * A last-name + first-initial match alone is never enough ("J Smith" would
+ * otherwise let any J. Smith claim every other J. Smith's profile).
+ */
+function isVerifiedOwner(oaName: string, cachedName: string, oaTitles: unknown[], cachedTitles: unknown[]): boolean {
+  const strength = nameMatchStrength(oaName, cachedName);
+  if (strength === "none") return false;
+  if (strength === "full") return true;
+  return titleOverlap(oaTitles, cachedTitles) >= 2;
+}
+
+const SCHOLAR_ID_RE = /^[A-Za-z0-9_-]{12}$/;
+
+/** The profile as the scholar edge function cached it; null when never fetched or expired away. */
+async function loadCachedScholarProfile(authorId: string): Promise<{ name: string; titles: unknown[] } | null> {
+  const { data } = await supabase
+    .from("scholar_cache")
+    .select("data")
+    .eq("url", `https://scholar.google.com/citations?user=${authorId}`)
+    .maybeSingle();
+  const name = typeof data?.data?.name === "string" ? data.data.name.trim() : "";
+  if (!name) return null;
+  const pubs = Array.isArray(data.data.publications) ? data.data.publications : [];
+  return { name, titles: pubs.map((p: { title?: unknown }) => p?.title) };
 }
 
 Deno.serve(async (req) => {
@@ -116,8 +172,10 @@ Deno.serve(async (req) => {
     if (authErr || !user) return json({ error: "Sign in to claim a profile." }, 401);
 
     const body = await req.json();
-    const { action, authorId, profileName, slug, displayName, bio, field, value } = body as {
-      action?: string; authorId?: string; profileName?: string; slug?: string;
+    // profileName (client display name) is accepted but deliberately ignored: ownership
+    // is checked against the server-side cached profile only.
+    const { action, authorId, slug, displayName, bio, field, value } = body as {
+      action?: string; authorId?: string; slug?: string;
       displayName?: string; bio?: string; field?: string; value?: string;
     };
 
@@ -159,11 +217,20 @@ Deno.serve(async (req) => {
       verified = normalizeOrcid(author?.orcid) === userOrcid;
     } else {
       // Google Scholar profile: resolve the user's ORCID to its OpenAlex author
-      // and require the display name to match the claimed profile.
-      if (!profileName) return json({ error: "profileName is required for this profile" }, 400);
-      const found = await oaFetch(`/authors?filter=orcid:${userOrcid}&select=display_name&per_page=1`);
+      // and compare it with the profile as WE cached it. The client-supplied
+      // profileName is display-only and carries no weight (see isVerifiedOwner).
+      if (!SCHOLAR_ID_RE.test(authorId)) return json({ error: "Invalid Scholar id" }, 400);
+      const cached = await loadCachedScholarProfile(authorId);
+      if (!cached) {
+        return json({ verified: false, reason: "no-cache", message: "Open this profile on ScholarFolio first so we can verify it, then try again." });
+      }
+      const [found, works] = await Promise.all([
+        oaFetch(`/authors?filter=orcid:${userOrcid}&select=display_name&per_page=1`),
+        oaFetch(`/works?filter=author.orcid:${userOrcid}&select=title&per_page=200`),
+      ]);
       const oaName = found?.results?.[0]?.display_name;
-      verified = !!oaName && namesMatch(oaName, profileName);
+      const oaTitles = (works?.results ?? []).map((w: { title?: unknown }) => w?.title);
+      verified = typeof oaName === "string" && isVerifiedOwner(oaName, cached.name, oaTitles, cached.titles);
     }
 
     if (action === "verify") {

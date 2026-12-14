@@ -57,11 +57,14 @@ Deno.serve(async (req) => {
     const userId = user.id;
 
     // Fetch all user-related data in parallel
-    const [credits, purchases, claimedProfiles, requestLogs] = await Promise.all([
+    const [credits, purchases, claimedProfiles, requestLogs, emailPrefs, feedback, reports] = await Promise.all([
       supabase.from('user_credits').select('*').eq('user_id', userId).maybeSingle(),
       supabase.from('credit_purchases').select('pack, credits, amount_cents, created_at').eq('user_id', userId),
       supabase.from('claimed_profiles').select('slug, author_id, display_name, bio, created_at').eq('user_id', userId),
       supabase.from('request_logs').select('created_at, source').eq('user_id', userId).order('created_at', { ascending: false }),
+      supabase.from('email_preferences').select('digest_opt_in, marketing_opt_in, consented_at, consent_source, wording_version, created_at, updated_at').eq('user_id', userId).maybeSingle(),
+      supabase.from('feedback').select('rating, comment, source, profile_viewed, credits_granted, created_at').eq('user_id', userId).order('created_at', { ascending: false }),
+      supabase.from('profile_reports').select('author_id, author_name, message, reporter_email, page_url, reporter_feedback, resolved, created_at').eq('user_id', userId).order('created_at', { ascending: false }),
     ]);
 
     const exportData = {
@@ -73,7 +76,11 @@ Deno.serve(async (req) => {
         last_sign_in_at: user.last_sign_in_at,
       },
       credits: credits.data ? {
-        balance: credits.data.credits,
+        // Column is credits_remaining (extra lookups); `credits` never existed.
+        balance: credits.data.credits_remaining,
+        total_purchased: credits.data.total_purchased,
+        monthly_used: credits.data.monthly_used,
+        monthly_period: credits.data.monthly_period,
         updated_at: credits.data.updated_at,
       } : null,
       purchases: purchases.data || [],
@@ -82,6 +89,9 @@ Deno.serve(async (req) => {
         timestamp: log.created_at,
         type: log.source,
       })),
+      email_preferences: emailPrefs.data || null,
+      feedback: feedback.data || [],
+      profile_reports: reports.data || [],
     };
 
     return new Response(

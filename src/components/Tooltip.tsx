@@ -158,17 +158,17 @@ export function Tooltip({ content, children, position = 'bottom' }: TooltipProps
           left: `${coords.left}px`,
         }}
       >
-        <p className="text-[11px] leading-relaxed text-gray-700 dark:text-gray-300 mb-2">{content.description}</p>
+        <p className="text-xs leading-relaxed text-gray-700 dark:text-gray-300 mb-2">{content.description}</p>
 
         <div className="space-y-2">
           <div>
-            <p className="text-[10px] font-medium text-gray-700 dark:text-gray-300 mb-0.5">Strengths:</p>
-            <p className="text-[10px] leading-relaxed text-gray-500 dark:text-gray-400">{content.pros}</p>
+            <p className="text-xs font-medium text-gray-700 dark:text-gray-300 mb-0.5">Strengths:</p>
+            <p className="text-xs leading-relaxed text-gray-500 dark:text-gray-400">{content.pros}</p>
           </div>
 
           <div>
-            <p className="text-[10px] font-medium text-gray-500 dark:text-gray-400 mb-0.5">Limitations:</p>
-            <p className="text-[10px] leading-relaxed text-gray-500 dark:text-gray-400">{content.cons}</p>
+            <p className="text-xs font-medium text-gray-500 dark:text-gray-400 mb-0.5">Limitations:</p>
+            <p className="text-xs leading-relaxed text-gray-500 dark:text-gray-400">{content.cons}</p>
           </div>
 
           {content.link && (
@@ -178,7 +178,7 @@ export function Tooltip({ content, children, position = 'bottom' }: TooltipProps
                 target="_blank"
                 rel="noopener noreferrer"
                 tabIndex={isVisible ? 0 : -1}
-                className="inline-flex items-center text-[10px] text-[#2d7d7d] hover:text-[#1f5c5c] transition-colors"
+                className="inline-flex items-center text-xs text-[#1f5c5c] dark:text-[#5bbdbd] hover:underline transition-colors"
               >
                 <span>Learn more</span>
                 <ExternalLink className="h-2.5 w-2.5 ml-1" />

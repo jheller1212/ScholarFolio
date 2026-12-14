@@ -2,11 +2,24 @@ import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import { Search, X, GraduationCap, Loader2, Database } from 'lucide-react';
 import { scholarService, type AuthorSearchResult } from '../services/scholar/index';
+import { ApiError } from '../utils/api';
 import { searchOpenAlexAuthors, OPENALEX_ID_PREFIX } from '../services/openalex';
 import { fetchClaimStatuses, type ClaimStatus } from '../services/claimed-profiles';
 import { fetchNameSuggestions } from '../services/openalex/name-suggestions';
 import { UrlFallback, SearchResultItem, NoResultsTips, OpenAlexNotice, DidYouMean } from './ScholarSearchResults';
 import type { NameSuggestion } from '../lib/nameSuggestions';
+
+/** Set for the rest of the browser session once Scholar search reports a quota or
+ *  captcha block, so later searches go straight to OpenAlex instead of waiting
+ *  2-3 s for the same failure. */
+const SCHOLAR_DOWN_KEY = 'sf_scholar_search_down';
+const SCHOLAR_DOWN_CODES = new Set(['UPSTREAM_QUOTA', 'CAPTCHA', 'RATE_LIMITED']);
+function scholarSearchDown(): boolean {
+  try { return sessionStorage.getItem(SCHOLAR_DOWN_KEY) === '1'; } catch { return false; }
+}
+function markScholarSearchDown() {
+  try { sessionStorage.setItem(SCHOLAR_DOWN_KEY, '1'); } catch { /* private mode */ }
+}
 
 interface ScholarSearchModalProps {
   isOpen: boolean;
@@ -108,16 +121,19 @@ export function ScholarSearchModal({ isOpen, onClose, onSelect, initialQuery = '
       return;
     }
 
-    let scholarFailed = false;
-    try {
-      const profiles = await scholarService.searchAuthors(query);
-      if (profiles.length > 0) {
-        setResults(profiles);
-        setLoading(false);
-        return;
+    let scholarFailed = scholarSearchDown();
+    if (!scholarFailed) {
+      try {
+        const profiles = await scholarService.searchAuthors(query);
+        if (profiles.length > 0) {
+          setResults(profiles);
+          setLoading(false);
+          return;
+        }
+      } catch (err) {
+        scholarFailed = true;
+        if (err instanceof ApiError && SCHOLAR_DOWN_CODES.has(err.code)) markScholarSearchDown();
       }
-    } catch {
-      scholarFailed = true;
     }
 
     // Only for a genuine "nobody found": when Scholar itself is down, picking a
@@ -126,6 +142,7 @@ export function ScholarSearchModal({ isOpen, onClose, onSelect, initialQuery = '
 
     // Scholar empty or unavailable — try OpenAlex.
     setLoadingStage('openalex');
+    let openAlexFailed = false;
     try {
       const oaProfiles = await searchOpenAlexAuthors(query);
       if (oaProfiles.length > 0) {
@@ -135,12 +152,17 @@ export function ScholarSearchModal({ isOpen, onClose, onSelect, initialQuery = '
         return;
       }
     } catch {
-      // ignore — handled by the empty/error states below
+      openAlexFailed = true;
     }
 
     setResults([]);
-    if (scholarFailed) {
+    // OpenAlex answered and found nobody: that is an honest "no researcher
+    // found", whatever happened to Scholar. Only when both sources failed is
+    // the search itself unavailable.
+    if (scholarFailed && openAlexFailed) {
       setError('Search is temporarily unavailable. Please try again, or paste a Google Scholar URL.');
+    } else if (scholarFailed) {
+      loadSuggestions(query);
     }
     setLoading(false);
   }, [onSelect, onClose, loadSuggestions]);
@@ -282,6 +304,7 @@ export function ScholarSearchModal({ isOpen, onClose, onSelect, initialQuery = '
                 value={name}
                 onChange={e => { setName(e.target.value); setError(null); }}
                 placeholder="Enter researcher name..."
+                aria-label="Researcher name"
                 className="w-full px-4 py-2.5 pl-10 text-sm text-gray-700 dark:text-gray-200 bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg focus:outline-none focus:border-[#2d7d7d] focus:ring-2 focus:ring-[#2d7d7d]/20 focus:bg-white dark:focus:bg-gray-800 transition-all"
                 autoComplete="off"
                 spellCheck="false"

@@ -23,6 +23,8 @@ function getCorsHeaders(req: Request) {
     "Access-Control-Allow-Origin": allowedOrigin,
     "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
     "Access-Control-Allow-Headers": "Content-Type, Authorization",
+    // Retry-After is not CORS-safelisted; without this the browser can't read it.
+    "Access-Control-Expose-Headers": "Retry-After, X-Cache, X-OA-Cache",
   };
 }
 
@@ -52,6 +54,71 @@ function getRequestIp(req: Request): string {
 // 14 days: GS headline numbers move slowly, and every refetch is a paid SerpAPI call.
 const CACHE_DURATION = 1209600; // 14 days in seconds
 const SERPAPI_KEY = Deno.env.get('SERPAPI_KEY') ?? '';
+
+/**
+ * Second line of defence for logs and responses: strips any api_key query value
+ * (Deno's fetch failure messages embed the full request URL) and the literal
+ * SerpAPI key, wherever a string came from.
+ */
+function redactSecrets(text: string): string {
+  let out = text.replace(/api_key=[^&\s'"]*/gi, 'api_key=[redacted]');
+  if (SERPAPI_KEY) out = out.split(SERPAPI_KEY).join('[redacted]');
+  return out;
+}
+
+/**
+ * Classified upstream failure. The handler maps it to an HTTP status + machine
+ * code so the client can show an actionable message instead of a bare 500:
+ *   NOT_FOUND       404  no such Scholar profile
+ *   PRIVATE         404  profile exists but is not public
+ *   UPSTREAM_QUOTA  503  SerpAPI 429 / "run out of searches" (Retry-After set)
+ *   CAPTCHA         503  Google 403 / "unusual traffic" on the scrape fallback
+ *   NETWORK         503  SerpAPI or Google unreachable
+ *   UNAVAILABLE     503  anything else upstream (5xx, unparseable page, bad key)
+ * `fallback` says whether scraping may still succeed; `upstreamStatus` is the
+ * provider's HTTP status, for logs only.
+ */
+type FetchErrorCode = 'NOT_FOUND' | 'PRIVATE' | 'UPSTREAM_QUOTA' | 'CAPTCHA' | 'NETWORK' | 'UNAVAILABLE';
+class FetchError extends Error {
+  code: FetchErrorCode;
+  httpStatus: number;
+  fallback: boolean;
+  upstreamStatus?: number;
+  retryAfterSeconds?: number;
+  constructor(message: string, code: FetchErrorCode, opts: { fallback?: boolean; upstreamStatus?: number; retryAfterSeconds?: number } = {}) {
+    super(message);
+    this.code = code;
+    this.httpStatus = code === 'NOT_FOUND' || code === 'PRIVATE' ? 404 : 503;
+    this.fallback = opts.fallback ?? false;
+    this.upstreamStatus = opts.upstreamStatus;
+    this.retryAfterSeconds = opts.retryAfterSeconds;
+  }
+}
+
+const MSG_UNAVAILABLE = 'Unable to fetch profile data. The service is temporarily unavailable. Please try again later or contact the site administrator.';
+const MSG_QUOTA = 'Our Google Scholar data provider has reached its request limit for now. Cached profiles still load; please try this one again in about an hour.';
+const MSG_CAPTCHA = 'Google Scholar is blocking automated access right now. Please try again in a few minutes.';
+const MSG_NOT_FOUND = 'Google Scholar profile not found. Check the profile URL or ID and try again.';
+const MSG_PRIVATE = 'This Google Scholar profile is not public, so its data cannot be loaded.';
+
+/** SerpAPI quota exhaustion ("Your account has run out of searches") or throttling, by status or message. */
+function isSerpQuotaMessage(text: string): boolean {
+  return /run out of searches|rate ?limit|too many requests/i.test(text);
+}
+
+/**
+ * Every SerpAPI call goes through here. A failed fetch rejects with a generic
+ * error so the original message (which contains the keyed URL) never reaches a
+ * response or an error-log row. Logs only the redacted message server-side.
+ */
+async function serpFetch(url: URL, init?: RequestInit): Promise<Response> {
+  try {
+    return await fetch(url.toString(), init);
+  } catch (e) {
+    console.error('[SerpAPI] fetch failed:', redactSecrets(e instanceof Error ? e.message : String(e)));
+    throw new FetchError('SerpAPI request failed', 'NETWORK', { fallback: true });
+  }
+}
 
 // --- OpenAlex proxy config ---
 // OpenAlex made API keys mandatory on 2026-02-13 and now throttles keyless/anonymous
@@ -97,7 +164,7 @@ async function fetchViaSerpAPI(authorId: string) {
   console.log(`[SerpAPI] Fetching profile for author ID: ${authorId}`);
 
   if (!SERPAPI_KEY) {
-    throw new Error("SERPAPI_KEY not configured");
+    throw new FetchError("SERPAPI_KEY not configured", 'UNAVAILABLE', { fallback: true });
   }
 
   // First request — get author profile + first page of articles
@@ -109,22 +176,33 @@ async function fetchViaSerpAPI(authorId: string) {
   serpUrl.searchParams.set('num', '100');
   serpUrl.searchParams.set('start', '0');
 
-  const serpResponse = await fetch(serpUrl.toString());
+  const serpResponse = await serpFetch(serpUrl);
   if (!serpResponse.ok) {
-    const errText = await serpResponse.text();
-    console.error("[SerpAPI] HTTP error:", serpResponse.status, errText);
-    const err = new Error(`SerpAPI error: ${serpResponse.status}`);
-    (err as any).status = serpResponse.status;
-    throw err;
+    const status = serpResponse.status;
+    const errText = await serpResponse.text().catch(() => '');
+    console.error("[SerpAPI] HTTP error:", status, redactSecrets(errText));
+    if (status === 429 || isSerpQuotaMessage(errText)) {
+      throw new FetchError(MSG_QUOTA, 'UPSTREAM_QUOTA', { fallback: true, upstreamStatus: status, retryAfterSeconds: 3600 });
+    }
+    // 5xx: SerpAPI is down, scraping may work. 400/401/403 (bad params, bad
+    // key): nothing scraping fixes, surface as unavailable without scraping.
+    throw new FetchError(`SerpAPI error: ${status}`, 'UNAVAILABLE', { fallback: status >= 500, upstreamStatus: status });
   }
   const authorData = await serpResponse.json();
 
+  // SerpAPI also reports quota exhaustion as a 200 with an error field.
+  if (typeof authorData.error === 'string' && isSerpQuotaMessage(authorData.error)) {
+    console.error("[SerpAPI] quota error:", authorData.error);
+    throw new FetchError(MSG_QUOTA, 'UPSTREAM_QUOTA', { fallback: true, retryAfterSeconds: 3600 });
+  }
+
   if (!authorData.author) {
-    throw new Error("Author profile not found");
+    // SerpAPI answered, Scholar has no such profile: not a reason to scrape.
+    throw new FetchError(MSG_NOT_FOUND, 'NOT_FOUND');
   }
 
   if (!authorData.articles) {
-    throw new Error("Failed to fetch publications");
+    throw new FetchError("Failed to fetch publications", 'UNAVAILABLE', { fallback: true });
   }
 
   // Collect all articles across pages. The full list is needed on first paint
@@ -143,7 +221,13 @@ async function fetchViaSerpAPI(authorId: string) {
     nextUrl.searchParams.set('num', String(SERP_PAGE_SIZE));
     nextUrl.searchParams.set('start', String(allArticles.length));
 
-    const nextResponse = await fetch(nextUrl.toString());
+    let nextResponse: Response;
+    try {
+      nextResponse = await serpFetch(nextUrl);
+    } catch {
+      console.warn(`[SerpAPI] Pagination page ${page + 1} failed (network), stopping`);
+      break;
+    }
     if (!nextResponse.ok) {
       console.warn(`[SerpAPI] Pagination page ${page + 1} failed (HTTP ${nextResponse.status}), stopping`);
       break;
@@ -265,23 +349,36 @@ async function fetchViaDirectScraping(authorId: string) {
 
   const scholarUrl = `https://scholar.google.com/citations?user=${authorId}&hl=en&sortby=pubdate&pagesize=100`;
 
-  const response = await fetch(scholarUrl, {
-    headers: SCRAPER_HEADERS,
-    signal: AbortSignal.timeout(15000)
-  });
+  let response: Response;
+  try {
+    response = await fetch(scholarUrl, {
+      headers: SCRAPER_HEADERS,
+      signal: AbortSignal.timeout(15000)
+    });
+  } catch (e) {
+    throw new FetchError(`Google Scholar unreachable: ${e instanceof Error ? e.message : String(e)}`, 'NETWORK');
+  }
 
   if (!response.ok) {
-    throw new Error(`Google Scholar returned HTTP ${response.status}`);
+    const status = response.status;
+    // Google answers automated traffic it dislikes with 403 (or 429), not a page.
+    if (status === 403 || status === 429) {
+      throw new FetchError(MSG_CAPTCHA, 'CAPTCHA', { upstreamStatus: status, retryAfterSeconds: 900 });
+    }
+    if (status === 404) throw new FetchError(MSG_NOT_FOUND, 'NOT_FOUND', { upstreamStatus: status });
+    throw new FetchError(`Google Scholar returned HTTP ${status}`, 'UNAVAILABLE', { upstreamStatus: status });
   }
 
   const html = await response.text();
 
   if (html.includes('unusual traffic') || html.includes('please show you') || html.includes('automated access')) {
-    throw new Error("Rate limited by Google Scholar (CAPTCHA). Please try again later.");
+    throw new FetchError(MSG_CAPTCHA, 'CAPTCHA', { retryAfterSeconds: 900 });
   }
 
   if (!html.includes('gsc_prf_in')) {
-    throw new Error("Could not parse Scholar profile. The profile may be private or the URL incorrect.");
+    // A 200 without the profile header is what Scholar serves for a private
+    // (not "make my profile public") profile.
+    throw new FetchError(MSG_PRIVATE, 'PRIVATE');
   }
 
   const parser = new DOMParser();
@@ -347,7 +444,7 @@ async function fetchViaDirectScraping(authorId: string) {
   }
 
   if (publications.length === 0 && !name) {
-    throw new Error("Failed to parse any data from Scholar profile");
+    throw new FetchError("Failed to parse any data from Scholar profile", 'UNAVAILABLE');
   }
 
   // Parse citations-per-year graph from the profile page.
@@ -377,7 +474,7 @@ async function fetchViaDirectScraping(authorId: string) {
   return { name, affiliation, imageUrl, topics, publications, citationsPerYear, scrapedHIndex, scrapedI10Index };
 }
 
-async function cacheProfile(normalizedUrl: string, data: unknown) {
+async function cacheProfile(normalizedUrl: string, data: unknown): Promise<boolean> {
   const expiresAt = new Date();
   expiresAt.setSeconds(expiresAt.getSeconds() + CACHE_DURATION);
 
@@ -393,9 +490,10 @@ async function cacheProfile(normalizedUrl: string, data: unknown) {
 
   if (upsertError) {
     console.error("Cache update error:", upsertError);
-  } else {
-    console.log("Successfully cached data for:", normalizedUrl);
+    return false;
   }
+  console.log("Successfully cached data for:", normalizedUrl);
+  return true;
 }
 
 // Refreshes an expired claimed profile without ever making its cached copy worse.
@@ -448,19 +546,38 @@ async function fetchScholarProfile(authorId: string) {
   try {
     rawData = await fetchViaSerpAPI(authorId);
     console.log(`[Fetch] Successfully fetched via SerpAPI (${rawData.publications.length} publications)`);
-  } catch (serpError) {
-    const status = (serpError as any).status;
-    console.warn(`[Fetch] SerpAPI failed (status=${status}): ${serpError.message}`);
+  } catch (serpErr) {
+    const serpError = serpErr instanceof FetchError
+      ? serpErr
+      : new FetchError(redactSecrets(serpErr instanceof Error ? serpErr.message : String(serpErr)), 'UNAVAILABLE', { fallback: true });
+    console.warn(`[Fetch] SerpAPI failed (${serpError.code}, upstream=${serpError.upstreamStatus}): ${redactSecrets(serpError.message)}`);
 
-    // Always fall back to direct scraping when SerpAPI fails for any reason
+    // A profile SerpAPI could not find will not appear by scraping either, and
+    // the user needs to hear "wrong URL", not "service unavailable".
+    if (serpError.code === 'NOT_FOUND') throw serpError;
+
+    // Scraping risks Google blocking the server IP, so only fall back when
+    // SerpAPI itself is unavailable: network failure, 429/quota, 5xx or
+    // missing key. 400/401/403 from SerpAPI are not something scraping fixes.
+    if (!serpError.fallback) throw serpError;
+
     console.log("[Fetch] Attempting direct scraping fallback...");
     try {
       rawData = await fetchViaDirectScraping(authorId);
       source = 'scraper';
       console.log(`[Fetch] Successfully fetched via scraping (${rawData.publications.length} publications)`);
-    } catch (scrapeError) {
-      console.error("[Fetch] Scraping fallback also failed:", scrapeError.message);
-      throw new Error('Unable to fetch profile data. The service is temporarily unavailable. Please try again later or contact the site administrator.');
+    } catch (scrapeErr) {
+      const scrapeError = scrapeErr instanceof FetchError
+        ? scrapeErr
+        : new FetchError(scrapeErr instanceof Error ? scrapeErr.message : String(scrapeErr), 'UNAVAILABLE');
+      console.error(`[Fetch] Scraping fallback also failed (${scrapeError.code}, upstream=${scrapeError.upstreamStatus}):`, scrapeError.message);
+      // Scholar itself told us the profile is missing or private: definitive.
+      if (scrapeError.code === 'NOT_FOUND' || scrapeError.code === 'PRIVATE') throw scrapeError;
+      // Both providers down. The quota is the root cause (scraping is only the
+      // stopgap), then a Google block, then whatever is left: never a bare 500.
+      if (serpError.code === 'UPSTREAM_QUOTA') throw serpError;
+      if (scrapeError.code === 'CAPTCHA') throw scrapeError;
+      throw new FetchError(MSG_UNAVAILABLE, 'UNAVAILABLE', { upstreamStatus: scrapeError.upstreamStatus ?? serpError.upstreamStatus });
     }
   }
 
@@ -497,6 +614,11 @@ async function fetchScholarProfile(authorId: string) {
     publicationsPerYear: (publications.length / Math.max(1, Object.keys(citationsPerYear).length)).toFixed(1),
     citationsPerYear,
     citationGraphSource,
+    // SerpAPI returns the cited_by graph with the profile, so an empty graph from
+    // it means the scholar has no citations yet, not that the graph is missing.
+    // Lets the cache treat such rows as fresh instead of refetching (and charging)
+    // on every view. A scraped profile may have lost the chart, so it stays unset.
+    ...(source === 'serpapi' ? { citationGraphChecked: true } : {}),
     avgCitationsPerYear: Math.round(totalCitations / Math.max(1, Object.keys(citationsPerYear).length)),
     avgCitationsPerPaper: Math.round(totalCitations / Math.max(1, publications.length)),
     collaborationScore: calculateCollaborationScore(publications),
@@ -703,10 +825,9 @@ async function logRequest(
   userId?: string | null
 ) {
   try {
-    const ip =
-      req.headers.get('x-forwarded-for') ||
-      req.headers.get('x-real-ip') ||
-      'unknown';
+    // Same value check_rate_limit / check_anon_daily_limit are queried with;
+    // the raw multi-hop x-forwarded-for string never matched those lookups.
+    const ip = getRequestIp(req);
     const origin = req.headers.get('Origin') || null;
     const userAgent = req.headers.get('User-Agent') || null;
 
@@ -765,14 +886,20 @@ async function searchAuthorsByNameSerpAPI(query: string) {
     serpUrl.searchParams.set('hl', 'en');
     serpUrl.searchParams.set('num', '10');
     console.log(`[Search-SerpAPI] Calling google_scholar engine for: ${q}`);
-    const response = await fetch(serpUrl.toString());
+    const response = await serpFetch(serpUrl);
     if (!response.ok) {
       const errBody = await response.text().catch(() => '');
-      throw new Error(`SerpAPI search error: ${response.status} — ${errBody}`);
+      if (response.status === 429 || isSerpQuotaMessage(errBody)) {
+        throw new FetchError(MSG_QUOTA, 'UPSTREAM_QUOTA', { fallback: true, upstreamStatus: response.status, retryAfterSeconds: 3600 });
+      }
+      throw new Error(`SerpAPI search error: ${response.status} — ${redactSecrets(errBody)}`);
     }
     const data = await response.json();
     if (data.error) {
       if (/hasn't returned any results/i.test(String(data.error))) return {};
+      if (isSerpQuotaMessage(String(data.error))) {
+        throw new FetchError(MSG_QUOTA, 'UPSTREAM_QUOTA', { fallback: true, retryAfterSeconds: 3600 });
+      }
       throw new Error(`SerpAPI error: ${data.error}`);
     }
     return data;
@@ -799,14 +926,14 @@ async function searchAuthorsByNameSerpAPI(query: string) {
       authorUrl.searchParams.set('api_key', SERPAPI_KEY);
       authorUrl.searchParams.set('engine', 'google_scholar_author');
       authorUrl.searchParams.set('author_id', c.authorId);
-      const resp = await fetch(authorUrl.toString());
+      const resp = await serpFetch(authorUrl);
       if (!resp.ok) {
         console.warn(`[Search-SerpAPI] Preview fetch failed for ${c.authorId}: ${resp.status}`);
         return c;
       }
       return applyProfilePreview(c, await resp.json());
     } catch (e) {
-      console.warn(`[Search-SerpAPI] Preview error for ${c.authorId}:`, e);
+      console.warn(`[Search-SerpAPI] Preview error for ${c.authorId}:`, redactSecrets(e instanceof Error ? e.message : String(e)));
       return c;
     }
   }));
@@ -878,6 +1005,7 @@ async function searchAuthorsByNameScraping(query: string) {
 // --- Author search with fallback ---
 async function searchAuthorsByName(query: string) {
   const errors: string[] = [];
+  let quotaError: FetchError | null = null;
 
   // Try SerpAPI first (most reliable)
   try {
@@ -888,6 +1016,7 @@ async function searchAuthorsByName(query: string) {
     const msg = e instanceof Error ? e.message : String(e);
     console.warn(`[Search] SerpAPI failed: ${msg}`);
     errors.push(`SerpAPI: ${msg}`);
+    if (e instanceof FetchError && e.code === 'UPSTREAM_QUOTA') quotaError = e;
   }
 
   // Fallback: scrape Google Scholar directly (server-side, no CORS issues)
@@ -901,6 +1030,8 @@ async function searchAuthorsByName(query: string) {
     errors.push(`Scraping: ${msg}`);
   }
 
+  // Quota exhaustion is the actionable cause; keep its code and Retry-After.
+  if (quotaError) throw quotaError;
   throw new Error(`All search methods failed for "${query}": ${errors.join(' | ')}`);
 }
 
@@ -908,9 +1039,13 @@ async function searchAuthorsByName(query: string) {
 // Module-scoped (per warm instance). Combined with response caching this bounds
 // credit-drain / DoS abuse of the shared server key without writing a row per call
 // to request_logs (which would bloat analytics and the daily_search_stats trigger).
-// A large profile view fans out ~50-60 OA calls, so the cap allows ~2 views/min/IP.
+// A large profile view fans out ~50-60 OA calls, and the cap is this proxy's
+// ONLY per-IP budget: proxy calls never write request_logs, so they do not
+// count toward the hourly profile-fetch limit (which counts fresh Scholar
+// fetches only, see check_rate_limit). Responses are cached and cheap, so the
+// budget is generous: ~8 full profile views per minute per IP.
 const OA_RL_WINDOW_MS = 60_000;
-const OA_RL_MAX = 120;
+const OA_RL_MAX = 480;
 const oaRateHits = new Map<string, number[]>();
 
 function oaProxyRateLimited(ip: string): boolean {
@@ -1100,8 +1235,9 @@ Deno.serve(async (req) => {
     return new Response(null, { headers: corsHeaders });
   }
 
+  // Declared outside the try so the error handler below can read it.
+  let requestData: any;
   try {
-    let requestData;
     try {
       requestData = await req.json();
     } catch (e) {
@@ -1242,8 +1378,8 @@ Deno.serve(async (req) => {
           { headers: { ...corsHeaders, "Content-Type": "application/json" } }
         );
       } catch (searchErr) {
-        const errMsg = searchErr instanceof Error ? searchErr.message : String(searchErr);
-        const errStack = searchErr instanceof Error ? searchErr.stack : undefined;
+        const errMsg = redactSecrets(searchErr instanceof Error ? searchErr.message : String(searchErr));
+        const errStack = searchErr instanceof Error && searchErr.stack ? redactSecrets(searchErr.stack) : undefined;
         console.error(`[Search] Error for query "${query}":`, errMsg, errStack);
         // Log to error_logs table for traceability
         try {
@@ -1255,9 +1391,19 @@ Deno.serve(async (req) => {
             context: { query, ip: clientIp, user_id: userId },
           });
         } catch (_) {}
+        const classified = searchErr instanceof FetchError ? searchErr : null;
         return new Response(
-          JSON.stringify({ error: `Author search failed: ${errMsg}`, code: 'SEARCH_FAILED' }),
-          { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+          JSON.stringify(classified
+            ? { error: errMsg, code: classified.code, ...(classified.retryAfterSeconds ? { retryAfterSeconds: classified.retryAfterSeconds } : {}) }
+            : { error: `Author search failed: ${errMsg}`, code: 'SEARCH_FAILED' }),
+          {
+            status: classified?.httpStatus ?? 500,
+            headers: {
+              ...corsHeaders,
+              ...(classified?.retryAfterSeconds ? { 'Retry-After': String(classified.retryAfterSeconds) } : {}),
+              "Content-Type": "application/json",
+            },
+          }
         );
       }
     }
@@ -1270,30 +1416,6 @@ Deno.serve(async (req) => {
           headers: { ...corsHeaders, "Content-Type": "application/json" }
         }
       );
-    }
-
-    // --- Rate limit profile fetches (persistent, DB-backed) ---
-    const { data: profileAllowed } = await supabase.rpc('check_rate_limit', {
-      p_ip: clientIp, p_limit: RATE_LIMIT_MAX_PROFILE, p_window_seconds: 3600
-    });
-    if (profileAllowed === false) {
-      return new Response(
-        JSON.stringify({ error: "Too many requests. Please try again later." }),
-        { status: 429, headers: { ...corsHeaders, "Content-Type": "application/json" } }
-      );
-    }
-
-    // Tighter daily limit for anonymous users
-    if (!userId) {
-      const { data: anonAllowed } = await supabase.rpc('check_anon_daily_limit', {
-        p_ip: clientIp, p_limit: ANON_DAILY_LIMIT
-      });
-      if (anonAllowed === false) {
-        return new Response(
-          JSON.stringify({ error: "Daily search limit reached. Sign up for more free searches." }),
-          { status: 429, headers: { ...corsHeaders, "Content-Type": "application/json" } }
-        );
-      }
     }
 
     console.log(`Processing request for URL: ${profileUrl}`);
@@ -1333,8 +1455,12 @@ Deno.serve(async (req) => {
     }
 
     if (cached?.data) {
-      const hasCitationGraph = cached.data.metrics?.citationsPerYear
-        && Object.keys(cached.data.metrics.citationsPerYear).length > 0;
+      // A SerpAPI-sourced row whose graph was checked and found empty (a scholar
+      // with no citations yet) is complete: refetching it would charge a credit
+      // and a SerpAPI call on every view for the same empty graph.
+      const hasCitationGraph = (cached.data.metrics?.citationsPerYear
+        && Object.keys(cached.data.metrics.citationsPerYear).length > 0)
+        || cached.data.metrics?.citationGraphChecked === true;
       const pubCount = cached.data.publications?.length || 0;
       const likelyTruncated = isLikelyTruncated(cached.data);
 
@@ -1383,9 +1509,47 @@ Deno.serve(async (req) => {
 
     console.log("Cache miss, fetching fresh data");
 
+    // --- Rate limit fresh fetches (persistent, DB-backed) ---
+    // After the cache lookup: a cached profile costs nothing, so it is neither
+    // counted nor limited. check_rate_limit counts request_logs rows with
+    // source 'serpapi'/'scraper' only: not cache hits, not searches (own
+    // limit), not the OpenAlex/S2 proxy calls a profile view fans out (own
+    // in-memory budget above). Before this, a visitor's own follow-up calls
+    // burned the 10/hour and blanked the metrics cards after 2-3 profiles.
+    const { data: profileAllowed } = await supabase.rpc('check_rate_limit', {
+      p_ip: clientIp, p_limit: RATE_LIMIT_MAX_PROFILE, p_window_seconds: 3600
+    });
+    if (profileAllowed === false) {
+      return new Response(
+        JSON.stringify({ error: "Too many requests. Please try again later." }),
+        { status: 429, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+      );
+    }
+
+    // Tighter daily limit for anonymous users
+    if (!userId) {
+      const { data: anonAllowed } = await supabase.rpc('check_anon_daily_limit', {
+        p_ip: clientIp, p_limit: ANON_DAILY_LIMIT
+      });
+      if (anonAllowed === false) {
+        return new Response(
+          JSON.stringify({ error: "Daily search limit reached. Sign up for more free searches." }),
+          { status: 429, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+        );
+      }
+    }
+
+    // Coalesce with a fetch already in flight for this author BEFORE charging:
+    // the request that started it paid for the single SerpAPI call, so N users
+    // arriving at once must not each lose a credit for one fetch.
+    let dataPromise = inflightRequests.get(authorId);
+    if (dataPromise) {
+      console.log("Coalescing with in-flight request for:", authorId);
+    }
+
     // Atomically check and decrement credits for authenticated users
     let creditDeducted = false;
-    if (userId) {
+    if (userId && !dataPromise) {
       // Ensure credits row exists
       const { data: creditData } = await supabase
         .from('user_credits')
@@ -1427,33 +1591,43 @@ Deno.serve(async (req) => {
       }
     }
 
-    // Coalesce concurrent requests for the same author
-    let dataPromise = inflightRequests.get(authorId);
+    const refund = async (why: string) => {
+      if (!creditDeducted || !userId) return;
+      creditDeducted = false;
+      console.log(`[Credits] Refunding deducted credit after ${why} for user ${userId}`);
+      await supabase.rpc('refund_credit', { p_user_id: userId });
+    };
+
+    // The credit decrement awaited above, so another request for the same
+    // author may have started the fetch meanwhile: join it and give the credit back.
+    if (!dataPromise) {
+      dataPromise = inflightRequests.get(authorId);
+      if (dataPromise) {
+        console.log("Coalescing with in-flight request started meanwhile for:", authorId);
+        await refund('coalesced fetch');
+      }
+    }
     if (!dataPromise) {
       dataPromise = fetchScholarProfile(authorId).finally(() => {
         inflightRequests.delete(authorId);
       });
       inflightRequests.set(authorId, dataPromise);
-    } else {
-      console.log("Coalescing with in-flight request for:", authorId);
     }
 
     let data;
     try {
       data = await dataPromise;
     } catch (fetchError) {
-      if (creditDeducted && userId) {
-        console.log(`[Credits] Refunding deducted credit after failed fetch for user ${userId}`);
-        await supabase.rpc('refund_credit', { p_user_id: userId });
-      }
+      await refund('failed fetch');
       throw fetchError;
     }
 
-    await cacheProfile(normalizedUrl, data);
+    // The user paid for a cached profile (free repeat views for 14 days); if the
+    // write failed they would pay again next time, so give the credit back.
+    const cachedOk = await cacheProfile(normalizedUrl, data);
+    if (!cachedOk) await refund('cache write failure');
 
     logRequest(req, authorId, data._source === 'scraper' ? 'scraper' : 'serpapi', userId);
-
-    // Credits already deducted atomically before the API call
 
     return new Response(
       JSON.stringify(data),
@@ -1462,24 +1636,33 @@ Deno.serve(async (req) => {
       }
     );
   } catch (error) {
-    const errMsg = error instanceof Error ? error.message : String(error);
-    const errStack = error instanceof Error ? error.stack : undefined;
-    console.error("Edge function error:", errMsg, errStack);
-    try {
-      await supabase.from('edge_function_errors').insert({
-        function_name: 'scholar', action: 'profile_fetch',
-        error_message: errMsg.slice(0, 2000),
-        error_stack: errStack?.slice(0, 4000),
-        context: { profileUrl: requestData?.profileUrl ?? null, query: requestData?.query ?? null },
-      });
-    } catch (_) {}
+    const errMsg = redactSecrets(error instanceof Error ? error.message : String(error));
+    const errStack = error instanceof Error && error.stack ? redactSecrets(error.stack) : undefined;
+    const classified = error instanceof FetchError ? error : null;
+    // A missing/private profile is the visitor's input, not an incident.
+    const userFacing = classified?.code === 'NOT_FOUND' || classified?.code === 'PRIVATE';
+    console.error("Edge function error:", classified?.code ?? 'UNCLASSIFIED', errMsg, errStack);
+    if (!userFacing) {
+      try {
+        await supabase.from('edge_function_errors').insert({
+          function_name: 'scholar', action: 'profile_fetch',
+          error_message: `${classified ? `[${classified.code}] ` : ''}${errMsg}`.slice(0, 2000),
+          error_stack: errStack?.slice(0, 4000),
+          context: {
+            profileUrl: requestData?.profileUrl ?? null, query: requestData?.query ?? null,
+            code: classified?.code ?? null, upstream_status: classified?.upstreamStatus ?? null,
+          },
+        });
+      } catch (_) {}
+    }
+    const retryAfter = classified?.retryAfterSeconds ? { 'Retry-After': String(classified.retryAfterSeconds) } : {};
     return new Response(
-      JSON.stringify({
-        error: `Unable to fetch profile data: ${errMsg}`
-      }),
+      JSON.stringify(classified
+        ? { error: errMsg, code: classified.code, ...(classified.retryAfterSeconds ? { retryAfterSeconds: classified.retryAfterSeconds } : {}) }
+        : { error: `Unable to fetch profile data: ${errMsg}` }),
       {
-        status: 500,
-        headers: { ...corsHeaders, "Content-Type": "application/json" }
+        status: classified?.httpStatus ?? 500,
+        headers: { ...corsHeaders, ...retryAfter, "Content-Type": "application/json" }
       }
     );
   }

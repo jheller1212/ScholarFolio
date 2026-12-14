@@ -21,6 +21,8 @@ export interface OrcidReturn {
 }
 
 const ERROR_TEXT: Record<string, string> = {
+  invalid_state: 'That ORCID sign-in attempt could not be verified. Please start again from this site.',
+  state_expired: 'That ORCID sign-in attempt expired. Please try again.',
   link_claimed:
     'This ORCID iD belongs to another ScholarFolio account with a claimed profile, so we did not move it. We have flagged it for review; email info@scholarfolio.org if you need it sorted sooner.',
   link_taken:

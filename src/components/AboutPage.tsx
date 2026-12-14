@@ -52,16 +52,16 @@ export function AboutPage({ onBack, socialLinks, authControls, onNavigateInstitu
           setReport(data as TransparencyReport);
         }
       })
-      .catch(() => { if (!cancelled) setReportFailed(true); });
+      .then(undefined, () => { if (!cancelled) setReportFailed(true); });
     return () => { cancelled = true; };
   }, []);
 
   return (
     <main className="flex-1 mesh-bg min-h-screen">
-      <nav className="border-b border-gray-200/60 bg-white/60 dark:bg-gray-900/60 backdrop-blur-lg sticky top-0 z-10">
+      <nav className="border-b border-gray-200/60 dark:border-slate-700/60 bg-white/60 dark:bg-gray-900/60 backdrop-blur-lg sticky top-0 z-10">
         <div className="max-w-6xl mx-auto px-6 h-14 flex items-center">
-          <button onClick={onBack} className="p-1.5 hover:bg-gray-100 dark:hover:bg-gray-800 rounded-lg transition-colors mr-3">
-            <ArrowLeft className="h-4 w-4 text-gray-500" />
+          <button onClick={onBack} className="p-1.5 hover:bg-gray-100 dark:hover:bg-gray-800 rounded-lg transition-colors mr-3" aria-label="Back to home">
+            <ArrowLeft className="h-4 w-4 text-gray-500 dark:text-gray-400" />
           </button>
           <Logo size={28} />
           <span className="font-semibold text-gray-900 dark:text-gray-100 text-sm tracking-tight ml-3">ScholarFolio</span>
@@ -73,11 +73,11 @@ export function AboutPage({ onBack, socialLinks, authControls, onNavigateInstitu
       </nav>
 
       <div className="max-w-2xl mx-auto px-6 py-20">
-        <h1 className="font-serif text-4xl font-bold text-[#1e293b] mb-10">About ScholarFolio</h1>
+        <h1 className="font-serif text-4xl font-bold text-[#1e293b] dark:text-gray-100 mb-10">About ScholarFolio</h1>
 
-        <div className="space-y-10 text-[15px] text-[#334155] leading-relaxed">
+        <div className="space-y-10 text-[15px] text-[#334155] dark:text-gray-300 leading-relaxed">
           <section>
-            <h2 className="font-serif text-xl font-semibold text-[#1e293b] mb-3">The short version</h2>
+            <h2 className="font-serif text-xl font-semibold text-[#1e293b] dark:text-gray-100 mb-3">The short version</h2>
             <p>
               ScholarFolio turns your Google Scholar profile into a shareable research portfolio. Paste your URL,
               get back a page with your metrics, citation trends, co-author network, a world map, open access breakdown,
@@ -86,7 +86,7 @@ export function AboutPage({ onBack, socialLinks, authControls, onNavigateInstitu
           </section>
 
           <section>
-            <h2 className="font-serif text-xl font-semibold text-[#1e293b] mb-3">Why it exists</h2>
+            <h2 className="font-serif text-xl font-semibold text-[#1e293b] dark:text-gray-100 mb-3">Why it exists</h2>
             <p className="mb-3">
               I am a marketing professor, not a bibliometrics researcher. But I kept running into the same problem:
               every time I needed to present my research profile (for a grant, a tenure case, a collaboration pitch)
@@ -104,7 +104,7 @@ export function AboutPage({ onBack, socialLinks, authControls, onNavigateInstitu
           </section>
 
           <section>
-            <h2 className="font-serif text-xl font-semibold text-[#1e293b] mb-3">What you actually get</h2>
+            <h2 className="font-serif text-xl font-semibold text-[#1e293b] dark:text-gray-100 mb-3">What you actually get</h2>
             <p className="mb-3">
               The basics are what you would expect: h-index, g-index, i10, citation growth over time, that sort of thing.
               But the interesting parts go further.
@@ -123,7 +123,7 @@ export function AboutPage({ onBack, socialLinks, authControls, onNavigateInstitu
           </section>
 
           <section id="data-sources" className="scroll-mt-24">
-            <h2 className="font-serif text-xl font-semibold text-[#1e293b] mb-3">Where the data comes from</h2>
+            <h2 className="font-serif text-xl font-semibold text-[#1e293b] dark:text-gray-100 mb-3">Where the data comes from</h2>
             <p className="mb-3">
               Profile data comes from Google Scholar, accessed through an API called SerpAPI. Everything else
               (open access stats, co-author locations, ORCID links, field-normalized metrics, journal citation distributions)
@@ -136,14 +136,14 @@ export function AboutPage({ onBack, socialLinks, authControls, onNavigateInstitu
           </section>
 
           <section>
-            <h2 className="font-serif text-xl font-semibold text-[#1e293b] mb-3">Who is behind this</h2>
+            <h2 className="font-serif text-xl font-semibold text-[#1e293b] dark:text-gray-100 mb-3">Who is behind this</h2>
             <p className="mb-3">
               I am{' '}
               <a
                 href="https://www.linkedin.com/in/hellerjonas/"
                 target="_blank"
                 rel="noopener noreferrer"
-                className="text-[#2d7d7d] hover:underline inline-flex items-center gap-1"
+                className="text-[#2d7d7d] dark:text-[#5bbdbd] hover:underline inline-flex items-center gap-1"
               >
                 Jonas Heller <ExternalLink className="h-3 w-3" />
               </a>,
@@ -157,7 +157,7 @@ export function AboutPage({ onBack, socialLinks, authControls, onNavigateInstitu
                 href="https://github.com/JonasHeller1212/ResearchFolio"
                 target="_blank"
                 rel="noopener noreferrer"
-                className="text-[#2d7d7d] hover:underline inline-flex items-center gap-1"
+                className="text-[#2d7d7d] dark:text-[#5bbdbd] hover:underline inline-flex items-center gap-1"
               >
                 The code is on GitHub <ExternalLink className="h-3 w-3" />
               </a>{' '}
@@ -166,10 +166,10 @@ export function AboutPage({ onBack, socialLinks, authControls, onNavigateInstitu
           </section>
 
           {/* Section 2: Funding */}
-          <hr className="border-gray-200" />
+          <hr className="border-gray-200 dark:border-slate-700" />
 
           <section>
-            <h2 className="font-serif text-2xl font-bold text-[#1e293b] mb-6">How it is funded</h2>
+            <h2 className="font-serif text-2xl font-bold text-[#1e293b] dark:text-gray-100 mb-6">How it is funded</h2>
 
             <p className="mb-4">
               ScholarFolio is free and open source (MIT licence), and it stays that way: no subscriptions, no ads,
@@ -189,7 +189,7 @@ export function AboutPage({ onBack, socialLinks, authControls, onNavigateInstitu
                     <a
                       href="/institutions"
                       onClick={(e) => { e.preventDefault(); onNavigateInstitutions(); }}
-                      className="text-[#2d7d7d] hover:underline"
+                      className="text-[#2d7d7d] dark:text-[#5bbdbd] hover:underline"
                     >
                       Information for institutions
                     </a>.
@@ -217,10 +217,10 @@ export function AboutPage({ onBack, socialLinks, authControls, onNavigateInstitu
             </p>
           </section>
 
-          <hr className="border-gray-200" />
+          <hr className="border-gray-200 dark:border-slate-700" />
 
           <section>
-            <h2 className="font-serif text-2xl font-bold text-[#1e293b] mb-6">Transparency</h2>
+            <h2 className="font-serif text-2xl font-bold text-[#1e293b] dark:text-gray-100 mb-6">Transparency</h2>
 
             <p className="mb-4">
               I want to be upfront about the money side of this. ScholarFolio is not a business. It is an open
@@ -233,43 +233,43 @@ export function AboutPage({ onBack, socialLinks, authControls, onNavigateInstitu
             </p>
 
             <div className="overflow-x-auto">
-              <table className="w-full text-sm border border-gray-200 rounded-xl overflow-hidden">
+              <table className="w-full text-sm border border-gray-200 dark:border-slate-700 rounded-xl overflow-hidden">
                 <thead>
-                  <tr className="bg-[#f8fafc]">
-                    <th className="text-left px-4 py-3 font-semibold text-[#1e293b] border-b border-gray-200">Category</th>
-                    <th className="text-left px-4 py-3 font-semibold text-[#1e293b] border-b border-gray-200">Amount</th>
+                  <tr className="bg-[#f8fafc] dark:bg-slate-800">
+                    <th className="text-left px-4 py-3 font-semibold text-[#1e293b] dark:text-gray-100 border-b border-gray-200 dark:border-slate-700">Category</th>
+                    <th className="text-left px-4 py-3 font-semibold text-[#1e293b] dark:text-gray-100 border-b border-gray-200 dark:border-slate-700">Amount</th>
                   </tr>
                 </thead>
                 <tbody>
                   <tr>
-                    <td className="px-4 py-3 border-b border-gray-100">Voluntary support received</td>
-                    <td className="px-4 py-3 border-b border-gray-100">
+                    <td className="px-4 py-3 border-b border-gray-100 dark:border-slate-700">Voluntary support received</td>
+                    <td className="px-4 py-3 border-b border-gray-100 dark:border-slate-700">
                       {report ? (
-                        <>&euro;{(report.revenue_cents / 100).toFixed(2)} <span className="text-[#64748b]">({report.purchase_count} voluntary contribution{report.purchase_count !== 1 ? 's' : ''})</span></>
+                        <>&euro;{(report.revenue_cents / 100).toFixed(2)} <span className="text-[#64748b] dark:text-gray-400">({report.purchase_count} voluntary contribution{report.purchase_count !== 1 ? 's' : ''})</span></>
                       ) : reportFailed ? (
-                        <span className="text-[#64748b] italic">Temporarily unavailable</span>
+                        <span className="text-[#64748b] dark:text-gray-400 italic">Temporarily unavailable</span>
                       ) : (
-                        <span className="text-[#64748b] italic">Loading…</span>
+                        <span className="text-[#64748b] dark:text-gray-400 italic">Loading…</span>
                       )}
                     </td>
                   </tr>
                   <tr>
-                    <td className="px-4 py-3 border-b border-gray-100">Total Costs (API + Hosting)</td>
-                    <td className="px-4 py-3 border-b border-gray-100 text-[#64748b]">Exceeds revenue — Google Scholar API, domain</td>
+                    <td className="px-4 py-3 border-b border-gray-100 dark:border-slate-700">Total Costs (API + Hosting)</td>
+                    <td className="px-4 py-3 border-b border-gray-100 dark:border-slate-700 text-[#64748b] dark:text-gray-400">Exceeds revenue — Google Scholar API, domain</td>
                   </tr>
                   <tr>
-                    <td className="px-4 py-3 border-b border-gray-100">Surplus</td>
-                    <td className="px-4 py-3 border-b border-gray-100">&euro;0.00</td>
+                    <td className="px-4 py-3 border-b border-gray-100 dark:border-slate-700">Surplus</td>
+                    <td className="px-4 py-3 border-b border-gray-100 dark:border-slate-700">&euro;0.00</td>
                   </tr>
                   <tr>
                     <td className="px-4 py-3">Donated To</td>
-                    <td className="px-4 py-3 text-[#64748b]">Nothing yet — donations start once a surplus exists</td>
+                    <td className="px-4 py-3 text-[#64748b] dark:text-gray-400">Nothing yet — donations start once a surplus exists</td>
                   </tr>
                 </tbody>
               </table>
             </div>
 
-            <p className="text-sm text-[#94a3b8] italic mt-4">
+            <p className="text-sm text-[#94a3b8] dark:text-gray-500 italic mt-4">
               {report
                 ? `Figures through ${quarterLabel(report.through)}, covering all sales since launch${report.first_purchase ? ` (first purchase ${new Date(report.first_purchase).toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' })})` : ''}. `
                 : 'Figures cover all sales since launch through the last completed quarter. '}

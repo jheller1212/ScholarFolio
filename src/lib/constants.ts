@@ -14,6 +14,13 @@ export const MONTHLY_FREE_LOOKUPS = 20;
 /** Days a fetched profile stays cached; cached views are free for signed-in users. */
 export const PROFILE_CACHE_DAYS = 14;
 
+/**
+ * The same TTL in milliseconds. Must match CACHE_DURATION in
+ * supabase/functions/scholar/index.ts and the TTL in
+ * netlify/edge-functions/og-meta/supabase.ts, which cannot import from here.
+ */
+export const PROFILE_CACHE_TTL_MS = PROFILE_CACHE_DAYS * 24 * 60 * 60 * 1000;
+
 export interface SupportPack {
   /** Must match a pack id in supabase/functions/create-checkout. */
   id: 'starter' | 'pro';

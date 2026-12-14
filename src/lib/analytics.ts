@@ -83,6 +83,5 @@ export function trackEvent(
       referrer: attribution?.referrer || document.referrer || null,
       pathname: window.location.pathname,
     })
-    .then(() => {})
-    .catch(() => {});
+    .then(() => {}, () => {});
 }

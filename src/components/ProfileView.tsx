@@ -1,6 +1,8 @@
 import React, { useState, useEffect, lazy, Suspense } from 'react';
 import { Search, ArrowLeft, BookOpen, Users, LineChart, Network, BarChart as ChartBar, User, Unlock, BadgeCheck, Globe, FileText, MessageSquare, MapPin, AlertTriangle } from 'lucide-react';
 import { EmbedModal } from './EmbedModal';
+import { YearInReviewModal } from './YearInReviewModal';
+import { fetchProfileDataAsOf } from '../services/profile-freshness';
 import { ClaimProfileModal } from './ClaimProfileModal';
 import { ClaimProfileBar } from './ClaimProfileBar';
 import { ProfileCorrectionModal } from './ProfileCorrectionModal';
@@ -76,6 +78,12 @@ export function ProfileView({
   useEffect(() => { clearCvTabPreset(); }, []);
   const [imgError, setImgError] = useState(false);
   const [showEmbed, setShowEmbed] = useState(false);
+  // ?review=2026 (from a shared card) opens the year-in-review straight away.
+  const [yearInReview, setYearInReview] = useState<{ open: boolean; year?: number }>(() => {
+    const y = Number(new URLSearchParams(window.location.search).get('review'));
+    return y >= 2000 && y <= new Date().getFullYear() ? { open: true, year: y } : { open: false };
+  });
+  const [dataAsOf, setDataAsOf] = useState<Date | null>(null);
   const [showClaimModal, setShowClaimModal] = useState(false);
   const [showSearchModal, setShowSearchModal] = useState(false);
   const [headerSearchQuery, setHeaderSearchQuery] = useState('');
@@ -98,7 +106,7 @@ export function ProfileView({
       if (!cancelled) setPrefetchedGeo(result);
     }).catch(() => {});
     return () => { cancelled = true; };
-  }, [data?.name, data?.affiliation, data?.publications]);
+  }, [data]);
 
   // Extract scholar ID from URL params or profileUrl.
   // OpenAlex fallback profiles use an "openalex:<id>" token, not a Scholar id —
@@ -112,6 +120,15 @@ export function ProfileView({
   // Identity for claiming/correcting — works for both Scholar (bare id) and
   // OpenAlex ("openalex:<id>"). ORCID verification makes claiming safe for both.
   const claimAuthorId = isOpenAlexProfile ? rawUserId : scholarId;
+
+  // Date the profile data was fetched, for the year-in-review card footer.
+  useEffect(() => {
+    if (!yearInReview.open) return;
+    if (data?.cacheStatus === 'miss' || isOpenAlexProfile || !scholarId) { setDataAsOf(new Date()); return; }
+    let cancelled = false;
+    fetchProfileDataAsOf(scholarId).then(d => { if (!cancelled) setDataAsOf(d ?? new Date()); });
+    return () => { cancelled = true; };
+  }, [yearInReview.open, data?.cacheStatus, isOpenAlexProfile, scholarId]);
 
   // Check if this profile has been claimed
   useEffect(() => {
@@ -156,7 +173,12 @@ export function ProfileView({
   useEffect(() => {
     if (!data) return;
     const title = `${data.name} — ScholarFolio`;
-    const description = `${data.affiliation} · ${data.totalCitations.toLocaleString()} citations · h-index ${data.hIndex} · ${data.publications.length} publications`;
+    const description = [
+      data.affiliation?.trim(),
+      `${data.totalCitations.toLocaleString()} citations`,
+      `h-index ${data.hIndex}`,
+      `${data.publications.length} publications`,
+    ].filter(Boolean).join(' · ');
     // OpenAlex profiles have an empty scholarId; fall back to the raw token
     // (openalex:<id>) so link-preview crawlers get a URL that resolves.
     const url = claimedSlug
@@ -166,7 +188,7 @@ export function ProfileView({
     document.title = title;
 
     const setMeta = (attr: string, key: string, value: string) => {
-      let el = document.querySelector(`meta[${attr}="${key}"]`) as HTMLMetaElement | null;
+      const el = document.querySelector(`meta[${attr}="${key}"]`) as HTMLMetaElement | null;
       if (el) {
         el.setAttribute('content', value);
       }
@@ -200,7 +222,7 @@ export function ProfileView({
           <div className="flex items-center gap-4">
             <button
               onClick={onReset}
-              className="p-1.5 hover:bg-gray-100 dark:hover:bg-slate-700 rounded-lg transition-colors"
+              className="p-1.5 min-h-[40px] min-w-[40px] sm:min-h-0 sm:min-w-0 flex items-center justify-center hover:bg-gray-100 dark:hover:bg-slate-700 rounded-lg transition-colors"
               aria-label="Go back"
             >
               <ArrowLeft className="h-4 w-4 text-gray-500 dark:text-gray-400" />
@@ -212,9 +234,6 @@ export function ProfileView({
               <span className="text-[10px] font-medium text-primary-start bg-primary-start/8 px-1.5 py-0.5 rounded hidden sm:inline">
                 v{packageJson.version.replace('-beta', '')} <span className="text-[8px] opacity-60">beta</span>
               </span>
-              <span className="text-[9px] text-transparent hidden sm:inline select-all" title="Build time">
-                {new Date(__BUILD_TIME__).toLocaleString()}
-              </span>
             </div>
 
             <div className="flex-1 max-w-xs ml-auto">
@@ -224,6 +243,7 @@ export function ProfileView({
                   value={headerSearchQuery}
                   onChange={e => setHeaderSearchQuery(e.target.value)}
                   placeholder="Search researcher..."
+                  aria-label="Search researcher"
                   className="w-full py-1.5 pl-8 pr-3 text-xs text-gray-700 dark:text-gray-200 bg-white dark:bg-slate-800 border border-gray-200 dark:border-slate-600 rounded-lg focus:outline-none focus:border-[#2d7d7d] focus:ring-2 focus:ring-[#2d7d7d]/20 transition-all"
                   autoComplete="off"
                   spellCheck="false"
@@ -320,6 +340,7 @@ export function ProfileView({
               claimedVerified={claimedVerified}
               prefetchedGeo={prefetchedGeo}
               onEmbed={() => setShowEmbed(true)}
+              onYearInReview={() => setYearInReview({ open: true })}
               onClaim={() => setShowClaimModal(true)}
               onCorrect={() => setShowCorrectModal(true)}
             />
@@ -384,7 +405,7 @@ export function ProfileView({
         <Suspense fallback={<div className="flex items-center justify-center py-16"><div className="h-6 w-6 border-2 border-gray-200 border-t-[#2d7d7d] rounded-full animate-spin" /></div>}>
         {activeTab === 'trends' && (
           <div className="w-full">
-            <CitationsChart citationsPerYear={data.metrics.citationsPerYear} citationGraphSource={data.metrics.citationGraphSource} publications={data.publications} />
+            <CitationsChart citationsPerYear={data.metrics.citationsPerYear} citationGraphSource={data.metrics.citationGraphSource} totalCitations={data.totalCitations} publications={data.publications} />
           </div>
         )}
 
@@ -438,6 +459,22 @@ export function ProfileView({
             ? `https://scholarfolio.org/${claimedSlug}`
             : `https://scholarfolio.org/scholar/${encodeURIComponent(scholarId)}`}
           isOwner={claimedByCurrentUser}
+        />
+      )}
+
+      {yearInReview.open && data && (
+        <YearInReviewModal
+          isOpen
+          onClose={() => setYearInReview({ open: false })}
+          author={data}
+          initialYear={yearInReview.year}
+          sourceName={isOpenAlexProfile ? 'OpenAlex' : 'Google Scholar'}
+          dataAsOf={dataAsOf}
+          profileUrl={claimedSlug
+            ? `https://scholarfolio.org/${claimedSlug}`
+            : isOpenAlexProfile
+              ? `https://scholarfolio.org/scholar/${encodeURIComponent(claimAuthorId)}`
+              : `https://scholarfolio.org/scholar/${encodeURIComponent(scholarId)}`}
         />
       )}
 

@@ -36,6 +36,20 @@ const VENUE_ABBREVIATIONS: Record<string, string> = {
  * whitespace; fold `&`→`and` and a leading `the`; then expand known abbreviations.
  * Returns '' when nothing meaningful remains.
  */
+/** Human-readable venue without the trailing volume/issue/page noise Scholar
+ *  appends ("The Leadership Quarterly 37 (3), 101952, 2026" → "The Leadership Quarterly"). */
+export function venueDisplayName(venue: string): string {
+  return (venue || '')
+    .replace(/,\s*(?:vol\.?|no\.?|pp\.?|issue|pages?|supplement)\s.*/i, '')
+    .replace(/\s+\d+\s*\([\d()–-]+\)[\s,.\d–-]*$/, '')
+    .replace(/,\s*\d[\d()–\s-]*$/, '')
+    .replace(/\s+\d+\s*,.*$/, '')
+    .replace(/\s+\d+\s*$/, '')
+    .replace(/\s+/g, ' ')
+    .replace(/[.,;:]+$/, '')
+    .trim();
+}
+
 export function normalizeVenueName(name: string): string {
   if (!name) return '';
   const base = name.toLowerCase()
@@ -46,7 +60,7 @@ export function normalizeVenueName(name: string): string {
     .replace(/conference.*$/i, '')
     .trim()
     .replace(/\s+/g, ' ')
-    .replace(/[.,;:\-]/g, '')       // strip punctuation (folds "behavior." → "behavior")
+    .replace(/[.,;:-]/g, '')       // strip punctuation (folds "behavior." → "behavior")
     .replace(/&/g, 'and')
     .replace(/^the\s+/, '');
   return VENUE_ABBREVIATIONS[base] ?? base;

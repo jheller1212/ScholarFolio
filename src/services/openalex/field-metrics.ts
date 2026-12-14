@@ -69,8 +69,15 @@ export async function fetchFieldNormalizedMetrics(
     if (!author) return null;
 
     const shortId = author.id.replace('https://openalex.org/', '');
-    const allWorks = await fetchAuthorEnrichmentWorks(shortId);
+    const { works: allWorks, incomplete } = await fetchAuthorEnrichmentWorks(shortId);
     if (allWorks.length === 0) return null;
+    // A works list with holes gives a median FWCI and a top-decile share over
+    // a biased sample. Withhold the metrics (the UI hides the section on null);
+    // the fetch is not cached when incomplete, so a reload retries.
+    if (incomplete) {
+      console.warn('[OpenAlex] Works fetch incomplete — withholding field-normalized metrics');
+      return null;
+    }
 
     // Native OpenAlex FWCI (normalized by subfield × year × publication type;
     // 1.0 = world average in that field). Median as the headline value — a

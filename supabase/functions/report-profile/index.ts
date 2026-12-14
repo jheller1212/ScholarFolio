@@ -41,6 +41,21 @@ const supabase = createClient(
   Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? ''
 );
 
+// Reports are unauthenticated inserts, so they are capped per IP and hour
+// (counted in request_logs with source 'report' by check_source_rate_limit).
+const REPORT_RATE_LIMIT = 5;
+const REPORT_RATE_WINDOW_SECONDS = 3600;
+
+function getRequestIp(req: Request): string {
+  // Last x-forwarded-for hop, as in the scholar function (harder to spoof).
+  const xff = req.headers.get('x-forwarded-for');
+  if (xff) {
+    const parts = xff.split(',').map((s) => s.trim()).filter(Boolean);
+    return parts[parts.length - 1] || 'unknown';
+  }
+  return req.headers.get('x-real-ip') || 'unknown';
+}
+
 // Deliberately loose: we only need something mail can be delivered to.
 const EMAIL_RE = /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -96,6 +111,15 @@ Deno.serve(async (req) => {
       email = reporterEmail.trim();
     }
 
+    const clientIp = getRequestIp(req);
+    const { data: allowed, error: rlError } = await supabase.rpc('check_source_rate_limit', {
+      p_ip: clientIp, p_source: 'report', p_limit: REPORT_RATE_LIMIT, p_window_seconds: REPORT_RATE_WINDOW_SECONDS,
+    });
+    if (rlError) console.error('report-profile: rate limit RPC error:', rlError.message);
+    if (allowed === false) {
+      return json({ error: 'Too many reports from this connection. Please try again in an hour.' }, 429, req);
+    }
+
     // Optional auth: a missing or stale token still files the report.
     let userId: string | null = null;
     const jwt = (req.headers.get('Authorization') || '').replace('Bearer ', '');
@@ -118,6 +142,13 @@ Deno.serve(async (req) => {
       console.error('report-profile: insert failed:', error);
       return json({ error: 'Could not save your report. Please try again.' }, 500, req);
     }
+    // Counted by check_source_rate_limit on the next report from this IP.
+    try {
+      await supabase.from('request_logs').insert({
+        ip: clientIp, source: 'report', user_id: userId, author_id: clip(body.authorId, 200),
+        origin: req.headers.get('Origin'), user_agent: req.headers.get('User-Agent'),
+      });
+    } catch (_) { /* logging must not fail the report */ }
     return json({ ok: true, reportId: data.id, signedIn: Boolean(userId), willNotify: Boolean(email) }, 200, req);
   } catch (err) {
     console.error('report-profile error:', err);

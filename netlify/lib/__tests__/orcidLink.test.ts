@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
-  checkIntent, decideLink, isPlaceholderEmail, linkCookie, looksLikeState, randomToken, readCookie, sha256,
+  SIGNIN_COOKIE, checkIntent, checkSigninState, decideLink, isPlaceholderEmail, linkCookie, looksLikeState,
+  randomToken, readCookie, sha256, signinCookie,
   type AccountSummary,
 } from '../orcidLink.ts';
 
@@ -89,5 +90,35 @@ describe('helpers', () => {
 
   it('scopes the cookie to the api and keeps it from scripts', () => {
     expect(linkCookie('v', 600)).toMatch(/Path=\/api; Max-Age=600; HttpOnly; Secure; SameSite=Lax/);
+  });
+});
+
+describe('checkSigninState', () => {
+  const binding = randomToken();
+  const now = Date.parse('2026-12-14T12:00:00Z');
+  const row = { binding_hash: sha256(binding), expires_at: '2026-12-14T12:05:00Z' };
+
+  it('accepts a live state from the browser that started the sign-in', () => {
+    expect(checkSigninState(row, binding, now)).toEqual({ ok: true });
+  });
+
+  it('refuses a state the server never issued (login CSRF)', () => {
+    expect(checkSigninState(null, binding, now)).toEqual({ ok: false, reason: 'invalid_state' });
+  });
+
+  it('refuses a state presented from another browser', () => {
+    expect(checkSigninState(row, randomToken(), now)).toEqual({ ok: false, reason: 'invalid_state' });
+    expect(checkSigninState(row, null, now)).toEqual({ ok: false, reason: 'invalid_state' });
+  });
+
+  it('refuses an expired state even from the right browser', () => {
+    expect(checkSigninState(row, binding, Date.parse('2026-12-14T12:05:00Z')))
+      .toEqual({ ok: false, reason: 'state_expired' });
+  });
+
+  it('issues an HttpOnly cookie scoped to /api that can be cleared', () => {
+    expect(signinCookie('v', 600)).toBe(`${SIGNIN_COOKIE}=v; Path=/api; Max-Age=600; HttpOnly; Secure; SameSite=Lax`);
+    expect(readCookie(`${SIGNIN_COOKIE}=abc; other=1`, SIGNIN_COOKIE)).toBe('abc');
+    expect(signinCookie('', 0)).toContain('Max-Age=0');
   });
 });

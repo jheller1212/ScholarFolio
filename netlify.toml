@@ -60,6 +60,12 @@
   to = "/.netlify/functions/orcid-link-start"
   status = 200
 
+# Signed-out "Continue with ORCID": issues the server-side state (login CSRF guard)
+[[redirects]]
+  from = "/api/orcid-signin-start"
+  to = "/.netlify/functions/orcid-signin-start"
+  status = 200
+
 # ORCID-only accounts adding a real address (request, then the new-inbox link lands here)
 [[redirects]]
   from = "/api/placeholder-email-change"

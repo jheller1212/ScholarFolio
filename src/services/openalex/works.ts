@@ -32,6 +32,17 @@ export interface OaEnrichmentWork {
   };
 }
 
+/**
+ * Result of the works fetch. `incomplete` is true when any page failed or
+ * came back short: the list then has holes, and any share computed over it
+ * (OA %, FWCI median, top-decile share) would be computed on a biased sample.
+ * Consumers must skip or flag, never silently compute.
+ */
+export interface EnrichmentWorksResult {
+  works: OaEnrichmentWork[];
+  incomplete: boolean;
+}
+
 const SELECT =
   'title,open_access,best_oa_location,publication_year,doi,cited_by_count,fwci,citation_normalized_percentile,primary_location';
 
@@ -47,7 +58,7 @@ interface WorksPage {
 // field-normalized metric calls — which run concurrently on profile load —
 // share ONE network fetch instead of each paginating the same works. Keyed by
 // short author id (e.g. "A5077827457").
-const worksCache = new Map<string, Promise<OaEnrichmentWork[]>>();
+const worksCache = new Map<string, Promise<EnrichmentWorksResult>>();
 
 /**
  * Fetch all of an author's works (paginated, up to 2000) with the fields both
@@ -58,21 +69,21 @@ const worksCache = new Map<string, Promise<OaEnrichmentWork[]>>();
  * pages are then fetched in PARALLEL, so a many-works author costs two
  * round-trip "hops" through the proxy instead of up to ten sequential ones.
  */
-export function fetchAuthorEnrichmentWorks(shortId: string): Promise<OaEnrichmentWork[]> {
+export function fetchAuthorEnrichmentWorks(shortId: string): Promise<EnrichmentWorksResult> {
   const cached = worksCache.get(shortId);
   if (cached) return cached;
-
-  // Marks a result we should NOT keep cached (a page failed → data has holes).
-  let incomplete = false;
 
   const pageUrl = (page: number) =>
     `${OA_API_URL}/works?filter=authorships.author.id:${shortId}&per_page=${PER_PAGE}&page=${page}&select=${SELECT}&mailto=${OA_EMAIL}`;
 
-  const promise = (async () => {
+  const promise = (async (): Promise<EnrichmentWorksResult> => {
+    // Marks a result with holes (a page failed or came back short).
+    let incomplete = false;
+
     const first = await oaFetchJson<WorksPage>(pageUrl(1));
     if (!first) incomplete = true;
     const all: OaEnrichmentWork[] = [...(first?.results ?? [])];
-    if (all.length < PER_PAGE) return all;
+    if (all.length < PER_PAGE) return { works: all, incomplete };
 
     if (first?.meta?.count != null) {
       // Total known → fetch every remaining page concurrently.
@@ -101,14 +112,14 @@ export function fetchAuthorEnrichmentWorks(shortId: string): Promise<OaEnrichmen
         if (data.results.length < PER_PAGE) break;
       }
     }
-    return all;
+    return { works: all, incomplete };
   })();
 
   worksCache.set(shortId, promise);
   // Don't let a failed/partial/empty fetch poison the session cache — allow a
   // retry, while concurrent callers still share this in-flight promise.
   promise.then(
-    (works) => { if (works.length === 0 || incomplete) worksCache.delete(shortId); },
+    (result) => { if (result.works.length === 0 || result.incomplete) worksCache.delete(shortId); },
     () => { worksCache.delete(shortId); }
   );
   return promise;

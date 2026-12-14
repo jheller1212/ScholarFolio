@@ -5,6 +5,7 @@ import { AuthButton } from './AuthButton';
 import { logCaughtError } from '../lib/errorLogger';
 import { MONTHLY_FREE_LOOKUPS, SUPPORT_PACKS } from '../lib/constants';
 import { formatResetDate, nextAllowanceReset } from '../lib/allowance';
+import { useFocusTrap } from '../hooks/useFocusTrap';
 
 /**
  * Voluntary support for ScholarFolio. Opened from "Support" links, and only
@@ -16,6 +17,7 @@ export function CreditPacks({ onClose }: { onClose: () => void }) {
   const { user, session, credits, allowance } = useAuth();
   const [loading, setLoading] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const cardRef = useFocusTrap(onClose);
 
   const allowanceUsedUp = user !== null && credits !== null && credits <= 0;
   const resetsOn = formatResetDate(allowance?.resetsOn ?? nextAllowanceReset());
@@ -62,9 +64,9 @@ export function CreditPacks({ onClose }: { onClose: () => void }) {
       aria-modal="true"
       aria-labelledby="support-title"
       onClick={onClose}
-      onKeyDown={e => { if (e.key === 'Escape') onClose(); }}
     >
       <div
+        ref={cardRef}
         className="bg-white dark:bg-gray-900 rounded-2xl shadow-2xl max-w-lg w-full max-h-[90vh] overflow-y-auto modal-card"
         onClick={e => e.stopPropagation()}
       >
@@ -139,7 +141,7 @@ export function CreditPacks({ onClose }: { onClose: () => void }) {
         </div>
 
         {error && (
-          <div className="mx-6 mt-4 text-xs text-red-600 bg-red-50 px-3 py-2 rounded-lg">{error}</div>
+          <div className="mx-6 mt-4 text-xs text-red-600 bg-red-50 px-3 py-2 rounded-lg" role="alert">{error}</div>
         )}
 
         {/* Trust signals */}

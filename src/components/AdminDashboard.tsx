@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useMemo, useCallback } from 'react';
-import { ArrowLeft, BarChart3, Users, CreditCard, Search, TrendingUp, Eye, Flag, ExternalLink, AlertTriangle, MessageSquare, Bug, Send, Mail, Loader2, X } from 'lucide-react';
+import { ArrowLeft, BarChart3, Users, CreditCard, Search, TrendingUp, Eye, AlertTriangle, MessageSquare, Bug, Send, Mail, Loader2, X } from 'lucide-react';
 import { Logo } from './Logo';
 import { useAuth } from '../contexts/AuthContext';
 import { supabase } from '../lib/supabase';
@@ -1087,7 +1087,6 @@ function AttributionSection({ events }: { events: Array<{ event: string; propert
   // Signup sources (from the signup event's attribution)
   const signupSources: Record<string, number> = {};
   signups.forEach(s => {
-    const src = parseSource(null, s.properties);
     const key = s.properties._utm_source ? String(s.properties._utm_source) : (s.properties._referrer ? parseSource(String(s.properties._referrer), {}) : 'Direct');
     signupSources[key] = (signupSources[key] || 0) + 1;
   });

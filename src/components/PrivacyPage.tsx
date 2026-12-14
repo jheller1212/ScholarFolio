@@ -9,24 +9,24 @@ interface PrivacyPageProps {
 export function PrivacyPage({ onBack }: PrivacyPageProps) {
   return (
     <main className="flex-1 mesh-bg min-h-screen">
-      <nav className="border-b border-gray-200/60 bg-white/60 backdrop-blur-lg sticky top-0 z-10">
+      <nav className="border-b border-gray-200/60 dark:border-slate-700/60 bg-white/60 dark:bg-slate-900/60 backdrop-blur-lg sticky top-0 z-10">
         <div className="max-w-6xl mx-auto px-6 h-14 flex items-center">
-          <button onClick={onBack} className="p-1.5 hover:bg-gray-100 rounded-lg transition-colors mr-3">
-            <ArrowLeft className="h-4 w-4 text-gray-500" />
+          <button onClick={onBack} className="p-1.5 hover:bg-gray-100 dark:hover:bg-slate-700 rounded-lg transition-colors mr-3" aria-label="Back to home">
+            <ArrowLeft className="h-4 w-4 text-gray-500 dark:text-gray-400" />
           </button>
           <Logo size={28} />
-          <span className="font-semibold text-gray-900 text-sm tracking-tight ml-3">ScholarFolio</span>
+          <span className="font-semibold text-gray-900 dark:text-gray-100 text-sm tracking-tight ml-3">ScholarFolio</span>
         </div>
       </nav>
 
       <div className="max-w-2xl mx-auto px-6 py-20">
-        <h1 className="font-serif text-4xl font-bold text-[#1e293b] mb-4">Privacy Policy</h1>
-        <p className="text-sm text-gray-500 mb-10">Last updated: October 2, 2026</p>
+        <h1 className="font-serif text-4xl font-bold text-[#1e293b] dark:text-gray-100 mb-4">Privacy Policy</h1>
+        <p className="text-sm text-gray-500 dark:text-gray-400 mb-10">Last updated: October 2, 2026</p>
 
-        <div className="space-y-8 text-[15px] text-[#334155] leading-relaxed">
+        <div className="space-y-8 text-[15px] text-[#334155] dark:text-gray-300 leading-relaxed">
 
           <section>
-            <h2 className="text-lg font-semibold text-[#1e293b] mb-2">1. Data Controller</h2>
+            <h2 className="text-lg font-semibold text-[#1e293b] dark:text-gray-100 mb-2">1. Data Controller</h2>
             <p className="mb-3">
               ScholarFolio is an independent personal project built and operated by Jonas Heller
               (Maastricht, the Netherlands) as a private individual. It is <strong>not affiliated with,
@@ -35,12 +35,12 @@ export function PrivacyPage({ onBack }: PrivacyPageProps) {
             <p>
               For the purposes of the GDPR, Jonas Heller is the data controller. For any question about
               this policy or your data, or to exercise your rights, contact:{' '}
-              <a href="mailto:info@scholarfolio.org" className="text-[#2d7d7d] hover:underline">info@scholarfolio.org</a>.
+              <a href="mailto:info@scholarfolio.org" className="text-[#2d7d7d] dark:text-[#5bbdbd] hover:underline">info@scholarfolio.org</a>.
             </p>
           </section>
 
           <section>
-            <h2 className="text-lg font-semibold text-[#1e293b] mb-2">2. What Data We Collect</h2>
+            <h2 className="text-lg font-semibold text-[#1e293b] dark:text-gray-100 mb-2">2. What Data We Collect</h2>
             <p className="mb-3">We collect and process the following categories of personal data:</p>
             <ul className="list-disc list-inside space-y-1.5 ml-2">
               <li><strong>Account data</strong> — email address and hashed password (when you sign up), or Google account email (when using Google Sign-In), plus a count of the fresh profile lookups you used this month (for the {MONTHLY_FREE_LOOKUPS}-per-month fair-use limit) and any extra lookups on your account.</li>
@@ -55,7 +55,7 @@ export function PrivacyPage({ onBack }: PrivacyPageProps) {
           </section>
 
           <section>
-            <h2 className="text-lg font-semibold text-[#1e293b] mb-2">3. Legal Basis for Processing</h2>
+            <h2 className="text-lg font-semibold text-[#1e293b] dark:text-gray-100 mb-2">3. Legal Basis for Processing</h2>
             <ul className="list-disc list-inside space-y-1.5 ml-2">
               <li><strong>Contract performance</strong> (Art. 6(1)(b) GDPR) — processing your account and purchase data to provide the service you signed up for.</li>
               <li><strong>Legitimate interest</strong> (Art. 6(1)(f) GDPR) — technical logging for rate limiting, abuse prevention, and service stability. We have balanced this interest against your privacy rights and minimise the data collected.</li>
@@ -65,11 +65,11 @@ export function PrivacyPage({ onBack }: PrivacyPageProps) {
           </section>
 
           <section>
-            <h2 className="text-lg font-semibold text-[#1e293b] mb-2">4. Third-Party Processors</h2>
+            <h2 className="text-lg font-semibold text-[#1e293b] dark:text-gray-100 mb-2">4. Third-Party Processors</h2>
             <p className="mb-3">We use the following third-party services to operate ScholarFolio:</p>
             <ul className="list-disc list-inside space-y-1.5 ml-2">
               <li><strong>Supabase</strong> (EU/US) — authentication, database hosting, and serverless functions.</li>
-              <li><strong>Stripe</strong> (US) — payment processing. Subject to <a href="https://stripe.com/privacy" target="_blank" rel="noopener noreferrer" className="text-[#2d7d7d] hover:underline">Stripe's Privacy Policy</a>.</li>
+              <li><strong>Stripe</strong> (US) — payment processing. Subject to <a href="https://stripe.com/privacy" target="_blank" rel="noopener noreferrer" className="text-[#2d7d7d] dark:text-[#5bbdbd] hover:underline">Stripe's Privacy Policy</a>.</li>
               <li><strong>Netlify</strong> (US) — web hosting and CDN.</li>
               <li><strong>SerpAPI</strong> (US) — Google Scholar data retrieval.</li>
               <li><strong>OpenAlex</strong> — open academic API used for open access data, field-normalized metrics, co-author geography, and p-index computation. Only public author/work identifiers are queried.</li>
@@ -80,7 +80,7 @@ export function PrivacyPage({ onBack }: PrivacyPageProps) {
           </section>
 
           <section>
-            <h2 className="text-lg font-semibold text-[#1e293b] mb-2">5. Data Retention</h2>
+            <h2 className="text-lg font-semibold text-[#1e293b] dark:text-gray-100 mb-2">5. Data Retention</h2>
             <ul className="list-disc list-inside space-y-1.5 ml-2">
               <li><strong>Account data</strong> — retained until you delete your account.</li>
               <li><strong>Purchase records</strong> — retained for legal/tax compliance (7 years).</li>
@@ -90,7 +90,7 @@ export function PrivacyPage({ onBack }: PrivacyPageProps) {
           </section>
 
           <section>
-            <h2 className="text-lg font-semibold text-[#1e293b] mb-2">6. International Data Transfers</h2>
+            <h2 className="text-lg font-semibold text-[#1e293b] dark:text-gray-100 mb-2">6. International Data Transfers</h2>
             <p className="mb-3">
               Some of our third-party processors are based in the United States. When your personal data is
               transferred outside the European Economic Area (EEA), we ensure appropriate safeguards are in place:
@@ -101,12 +101,12 @@ export function PrivacyPage({ onBack }: PrivacyPageProps) {
             </ul>
             <p className="mt-3">
               You can request a copy of the applicable transfer safeguards by emailing{' '}
-              <a href="mailto:info@scholarfolio.org" className="text-[#2d7d7d] hover:underline">info@scholarfolio.org</a>.
+              <a href="mailto:info@scholarfolio.org" className="text-[#2d7d7d] dark:text-[#5bbdbd] hover:underline">info@scholarfolio.org</a>.
             </p>
           </section>
 
           <section>
-            <h2 className="text-lg font-semibold text-[#1e293b] mb-2">7. Your Rights</h2>
+            <h2 className="text-lg font-semibold text-[#1e293b] dark:text-gray-100 mb-2">7. Your Rights</h2>
             <p className="mb-3">Under the GDPR, you have the right to:</p>
             <ul className="list-disc list-inside space-y-1.5 ml-2">
               <li><strong>Access</strong> — request a copy of the personal data we hold about you.</li>
@@ -114,16 +114,16 @@ export function PrivacyPage({ onBack }: PrivacyPageProps) {
               <li><strong>Erasure</strong> — delete your account and all associated data. You can do this directly from the user menu in the app, or by emailing us.</li>
               <li><strong>Data portability</strong> — download your data in JSON format from the user menu, or request it by email.</li>
               <li><strong>Object</strong> — object to processing based on legitimate interest.</li>
-              <li><strong>Complaint</strong> — lodge a complaint with your local data protection authority. In the Netherlands, this is the <a href="https://autoriteitpersoonsgegevens.nl" target="_blank" rel="noopener noreferrer" className="text-[#2d7d7d] hover:underline">Autoriteit Persoonsgegevens</a>.</li>
+              <li><strong>Complaint</strong> — lodge a complaint with your local data protection authority. In the Netherlands, this is the <a href="https://autoriteitpersoonsgegevens.nl" target="_blank" rel="noopener noreferrer" className="text-[#2d7d7d] dark:text-[#5bbdbd] hover:underline">Autoriteit Persoonsgegevens</a>.</li>
             </ul>
             <p className="mt-3">
               To exercise any of these rights, email{' '}
-              <a href="mailto:info@scholarfolio.org" className="text-[#2d7d7d] hover:underline">info@scholarfolio.org</a>.
+              <a href="mailto:info@scholarfolio.org" className="text-[#2d7d7d] dark:text-[#5bbdbd] hover:underline">info@scholarfolio.org</a>.
             </p>
           </section>
 
           <section>
-            <h2 className="text-lg font-semibold text-[#1e293b] mb-2">8. Cookies & Local Storage</h2>
+            <h2 className="text-lg font-semibold text-[#1e293b] dark:text-gray-100 mb-2">8. Cookies & Local Storage</h2>
             <p className="mb-3">
               This site does not use any tracking or advertising cookies.
             </p>
@@ -146,7 +146,7 @@ export function PrivacyPage({ onBack }: PrivacyPageProps) {
           </section>
 
           <section>
-            <h2 className="text-lg font-semibold text-[#1e293b] mb-2">9. No Advertising or Data Sales</h2>
+            <h2 className="text-lg font-semibold text-[#1e293b] dark:text-gray-100 mb-2">9. No Advertising or Data Sales</h2>
             <p>
               We do not use advertising, tracking pixels, or data brokers. We do not sell or share your personal
               data with third parties for marketing purposes.
@@ -154,7 +154,7 @@ export function PrivacyPage({ onBack }: PrivacyPageProps) {
           </section>
 
           <section>
-            <h2 className="text-lg font-semibold text-[#1e293b] mb-2">10. Changes to This Policy</h2>
+            <h2 className="text-lg font-semibold text-[#1e293b] dark:text-gray-100 mb-2">10. Changes to This Policy</h2>
             <p>
               We may update this policy to reflect changes in our practices or legal requirements. Material
               changes will be communicated via the app. The "last updated" date at the top indicates the

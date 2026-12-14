@@ -59,7 +59,7 @@ export function ClaimProfileBar({ authorId, authorName, onOpenClaim }: ClaimProf
     if (outcome === 'dismissed') clearPendingAuthIntent();
   };
 
-  const slug = nameToSlug(authorName);
+  const slug = nameToSlug(authorName, authorId);
   if (loading || user || !authorId || claimed !== false || dismissed || !slug) {
     return showWall ? <SignUpWall onClose={handleWallClose} claimSlug={slug} /> : null;
   }
