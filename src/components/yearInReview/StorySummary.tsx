@@ -65,11 +65,13 @@ export function StorySummary({ review, slides, theme, onThemeChange, profileUrl,
     setNote(null);
     try {
       const source = platform === 'native' ? 'generic' : platform;
-      const url = yearInReviewLink(profileUrl, review.year, source);
+      const url = yearInReviewLink(profileUrl, review.year, source, theme);
       const caption = buildCaption(review, { profileUrl: url, platform: source });
       const res = await shareYearInReview({ platform, caption, url, png: makePng, fileName });
       trackEvent('year_in_review_share', { year: review.year, format: 'story', channel: platform, surface: 'story', theme });
-      if (res.method === 'composer') {
+      if (res.method === 'native' && res.imageDownloaded) {
+        setNote('Sharing is not available here, so the image was downloaded.');
+      } else if (res.method === 'composer') {
         setNote(res.imageCopied
           ? 'Image copied. Paste it into your post.'
           : res.imageDownloaded
@@ -134,7 +136,7 @@ export function StorySummary({ review, slides, theme, onThemeChange, profileUrl,
         alt={`${review.name}'s ${review.year} in review card`}
         className="story-in mx-auto block w-[46cqw] max-w-[260px] rounded-xl shadow-2xl ring-1 ring-black/10"
       />
-      <a href={yearInReviewLink(profileUrl, review.year, 'generic')} className="mt-3 block truncate text-center text-sm font-semibold text-[color:var(--s-accent)] underline-offset-2 hover:underline">
+      <a href={yearInReviewLink(profileUrl, review.year, 'generic', theme)} className="mt-3 block truncate text-center text-sm font-semibold text-[color:var(--s-accent)] underline-offset-2 hover:underline">
         {urlLabel}
       </a>
 

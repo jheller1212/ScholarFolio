@@ -40,7 +40,7 @@ import { trackProfileView } from '../services/profile-views';
 import { useProfileViewEvent } from '../hooks/useProfileViewEvent';
 import { availableReviewYears, computeYearInReview } from '../lib/yearInReview/compute';
 import { clearReviewAutoplay, peekReviewAutoplay, reviewYearFromSearch, setReviewParam } from '../lib/yearInReview/autoplay';
-import { readSavedTheme, saveTheme } from '../lib/yearInReview/storyTheme';
+import { isCardTheme, readSavedTheme, saveTheme } from '../lib/yearInReview/storyTheme';
 import type { CardTheme } from '../lib/yearInReview/card';
 import packageJson from '../../package.json';
 
@@ -93,7 +93,12 @@ export function ProfileView({
     return y ? { open: true, year: y } : { open: false };
   });
   useEffect(() => { clearReviewAutoplay(); }, []);
-  const [yirTheme, setYirTheme] = useState<CardTheme>(() => readSavedTheme());
+  // A shared link carries the sharer's theme (?theme=vivid); otherwise the
+  // visitor's own last choice.
+  const [yirTheme, setYirTheme] = useState<CardTheme>(() => {
+    const fromLink = new URLSearchParams(window.location.search).get('theme');
+    return isCardTheme(fromLink) ? fromLink : readSavedTheme();
+  });
   const changeYirTheme = (t: CardTheme) => { setYirTheme(t); saveTheme(t); };
   const [dataAsOf, setDataAsOf] = useState<Date | null>(null);
   const [showClaimModal, setShowClaimModal] = useState(false);
@@ -239,6 +244,14 @@ export function ProfileView({
 
   if (!data) return null;
 
+  const reviewProfileUrl = claimedSlug
+    ? `https://scholarfolio.org/${claimedSlug}`
+    : isOpenAlexProfile
+      ? `https://scholarfolio.org/scholar/${encodeURIComponent(claimAuthorId)}`
+      : `https://scholarfolio.org/scholar/${encodeURIComponent(scholarId)}`;
+  const reviewSourceName = isOpenAlexProfile ? 'OpenAlex' : 'Google Scholar';
+  const reviewSourceLabel = `Data: ${reviewSourceName}${dataAsOf ? `, ${dataAsOf.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}` : ''}`;
+
   return (
     <div className="min-h-screen mesh-bg overflow-x-hidden">
       {/* Header */}
@@ -260,6 +273,16 @@ export function ProfileView({
                 v{packageJson.version.replace('-beta', '')} <span className="text-[8px] opacity-60">beta</span>
               </span>
             </div>
+
+            <button
+              type="button"
+              onClick={() => setStory({ open: true })}
+              aria-label={`${reviewYears[0]} in review`}
+              className="nav-link inline-flex min-h-[40px] min-w-[40px] items-center justify-center gap-1.5 rounded-lg px-2 text-xs font-semibold text-[#1f5c5c] dark:text-[#5bbdbd] hover:bg-[#eaf4f4] dark:hover:bg-[#2d7d7d]/20 sm:min-h-0 sm:py-1.5"
+            >
+              <Sparkles className="h-4 w-4" aria-hidden="true" />
+              <span className="hidden sm:inline">{reviewYears[0]} in review</span>
+            </button>
 
             <div className="flex-1 max-w-xs ml-auto">
               <form onSubmit={(e) => { e.preventDefault(); if (headerSearchQuery.trim().length >= 2) { setShowSearchModal(true); } }} className="relative">
@@ -288,6 +311,7 @@ export function ProfileView({
 
       <main className="max-w-7xl mx-auto px-4 py-6">
         <ClaimProfileBar authorId={scholarId} authorName={data.name} onOpenClaim={() => setShowClaimModal(true)} />
+        <YearInReviewBanner name={data.name} year={reviewYears[0]} onPlay={() => setStory({ open: true, year: reviewYears[0] })} />
         {/* Profile summary card */}
         <div className="bg-white dark:bg-slate-800 rounded-2xl border border-gray-100 dark:border-slate-700 shadow-card p-4 sm:p-6 mb-6">
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 md:gap-6">
@@ -493,14 +517,27 @@ export function ProfileView({
           onClose={() => setYearInReview({ open: false })}
           author={data}
           initialYear={yearInReview.year}
-          sourceName={isOpenAlexProfile ? 'OpenAlex' : 'Google Scholar'}
+          sourceName={reviewSourceName}
           dataAsOf={dataAsOf}
-          profileUrl={claimedSlug
-            ? `https://scholarfolio.org/${claimedSlug}`
-            : isOpenAlexProfile
-              ? `https://scholarfolio.org/scholar/${encodeURIComponent(claimAuthorId)}`
-              : `https://scholarfolio.org/scholar/${encodeURIComponent(scholarId)}`}
+          profileUrl={reviewProfileUrl}
+          theme={yirTheme}
+          onThemeChange={changeYirTheme}
+          onPlay={year => { setYearInReview({ open: false }); setStory({ open: true, year }); }}
         />
+      )}
+
+      {story.open && storyReview && (
+        <Suspense fallback={null}>
+          <UnwrappedStory
+            review={storyReview}
+            profileUrl={reviewProfileUrl}
+            sourceLabel={reviewSourceLabel}
+            theme={yirTheme}
+            onThemeChange={changeYirTheme}
+            onClose={() => setStory({ open: false })}
+            onSkipToCard={() => { setStory({ open: false }); setYearInReview({ open: true, year: storyYear }); }}
+          />
+        </Suspense>
       )}
 
       {showClaimModal && claimAuthorId && data && (

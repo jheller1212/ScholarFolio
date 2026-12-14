@@ -75,9 +75,9 @@ export const CARD_THEMES: Record<CardTheme, ThemePalette> = {
     bg: ['#ffffff', '#f4f4f2'],
     text: '#111827',
     muted: '#4b5563',
-    accent: '#f2600c',
+    accent: '#e8590c',
     barMuted: '#e5e7eb',
-    barHighlight: '#f2600c',
+    barHighlight: '#e8590c',
     serifHeadings: false,
   },
 };
@@ -288,6 +288,26 @@ function highlightList(c: Ctx, lines: string[], y: number, x: number, maxW: numb
   return { parts, y };
 }
 
+/**
+ * Square/story: highlights stacked above a chart at the bottom. A highlight
+ * that would run into the chart is dropped (the chart carries more than a
+ * third sentence), but the chart shrinks, then yields, so one always shows.
+ */
+function highlightsAboveChart(
+  c: Ctx, hl: string[], y: number, x: number, size: number, gap: number, bullet: 'dot' | 'square',
+  chart: { height: number; min: number; gap: number; bottom: number; draw: (top: number, h: number) => string },
+): string[] {
+  let h = c.r.citationSeries.length > 0 ? chart.height : 0;
+  for (;;) {
+    const limit = h ? chart.bottom - h - chart.gap : chart.bottom;
+    const list = highlightList(c, hl, y, x, c.M + c.contentW - x, size, limit, gap, bullet);
+    if (list.parts.length || hl.length === 0 || h === 0) {
+      return h ? [...list.parts, chart.draw(chart.bottom - h, h)] : list.parts;
+    }
+    h = h - 20 >= chart.min ? h - 20 : 0;
+  }
+}
+
 function barChart(c: Ctx, x: number, y: number, w: number, h: number): string {
   const { r, pal } = c;
   if (r.citationSeries.length === 0) return '';
@@ -380,12 +400,10 @@ function classicLayout(c: Ctx): string[] {
     if (r.citationSeries.length && chartH > 90) parts.push(barChart(c, chartX, chartTop, chartW, chartH));
   } else {
     const hl = pickHighlights(r, false, isStory ? 4 : 3);
-    const chartH = isStory ? 320 : 200;
-    const chartTop = H - footerSpace - chartH;
-    const hasChart = r.citationSeries.length > 0;
-    const limit = hasChart ? chartTop - 24 : H - footerSpace;
-    parts.push(...highlightList(c, hl, y, M + 30, contentW - 30, hlSize, limit, isStory ? 30 : 18, 'dot').parts);
-    if (hasChart) parts.push(barChart(c, M, chartTop, contentW, chartH));
+    parts.push(...highlightsAboveChart(c, hl, y, M + 30, hlSize, isStory ? 30 : 18, 'dot', {
+      height: isStory ? 320 : 200, min: 120, gap: 24, bottom: H - footerSpace,
+      draw: (top, h) => barChart(c, M, top, contentW, h),
+    }));
   }
 
   const footY = H - (isLandscape ? 40 : isStory ? 140 : 52);
@@ -518,13 +536,11 @@ function sportLayout(c: Ctx): string[] {
     const hl = pickHighlights(r, true, 2);
     parts.push(...highlightList(c, hl, y + hlSize * 0.4, M + 28, contentW - 28, hlSize, H - footerSpace, 10, 'square').parts);
   } else {
-    const chartH = isStory ? 330 : 190;
-    const chartTop = H - footerSpace - chartH;
-    const hasChart = r.citationSeries.length > 0;
-    const limit = hasChart ? chartTop - 30 : H - footerSpace;
     const hl = pickHighlights(r, true, isStory ? 4 : 3);
-    parts.push(...highlightList(c, hl, y + hlSize, M + 28, contentW - 28, hlSize, limit, isStory ? 28 : 16, 'square').parts);
-    if (hasChart) parts.push(routeChart(c, M, chartTop, contentW, chartH, isStory ? 22 : 18));
+    parts.push(...highlightsAboveChart(c, hl, y + hlSize, M + 28, hlSize, isStory ? 28 : 16, 'square', {
+      height: isStory ? 330 : 190, min: 130, gap: 30, bottom: H - footerSpace,
+      draw: (top, h) => routeChart(c, M, top, contentW, h, isStory ? 22 : 18),
+    }));
   }
 
   const footY = H - (isLandscape ? 36 : isStory ? 140 : 50);

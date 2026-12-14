@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { CheckCircle, BarChart, BookOpen, ArrowRight, Menu, X, ExternalLink, Link, Globe, Gauge, TrendingUp, Unlock } from 'lucide-react';
+import { CheckCircle, BarChart, BookOpen, ArrowRight, Menu, X, ExternalLink, Link, Globe, Gauge, TrendingUp, Unlock, Sparkles } from 'lucide-react';
 import { SearchBar } from './SearchBar';
 import { ScholarSearchModal } from './ScholarSearchModal';
 import { NameSearchInput } from './NameSearchInput';
@@ -7,6 +7,8 @@ import { ThemeToggle } from './ThemeToggle';
 import { Logo } from './Logo';
 import { LandingSeoSections } from './LandingSeoSections';
 import { ExamplePortfolioCard } from './ExamplePortfolioCard';
+import { LandingYearInReview } from './yearInReview/LandingYearInReview';
+import { requestReviewAutoplay } from '../lib/yearInReview/autoplay';
 
 interface LandingPageProps {
   /** bypassCredits: the example portfolio is a demo and never spends a lookup. */
@@ -60,6 +62,19 @@ export function LandingPage({ onSearch, loading, error, onNavigate, authControls
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const featuresRef = useScrollReveal();
   const ctaRef = useScrollReveal();
+  // A name search started from the year-in-review block opens the chosen
+  // profile with its story playing.
+  const reviewYear = new Date().getFullYear();
+  const searchForReviewRef = useRef(false);
+  const openSearch = (q: string, forReview: boolean) => {
+    searchForReviewRef.current = forReview;
+    setInitialSearchQuery(q);
+    setShowScholarSearch(true);
+  };
+  const watchExampleReview = () => {
+    requestReviewAutoplay(reviewYear);
+    onSearch(EXAMPLE_PROFILE_URL, true);
+  };
 
   return (
     <main className="flex-1 mesh-bg">
@@ -78,6 +93,10 @@ export function LandingPage({ onSearch, loading, error, onNavigate, authControls
             </div>
           </div>
           <div className="hidden sm:flex items-center gap-5">
+            <a href="#year-in-review" className="nav-link inline-flex items-center gap-1 text-xs font-semibold text-[#2d7d7d] dark:text-[#5bbdbd] hover:text-[#1f5c5c] dark:hover:text-white transition-colors">
+              <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+              {reviewYear} in review
+            </a>
             <a href="#features" className="nav-link text-xs font-medium text-gray-500 dark:text-gray-400 hover:text-gray-900 dark:hover:text-gray-100 transition-colors">
               What it shows
             </a>
@@ -118,6 +137,10 @@ export function LandingPage({ onSearch, loading, error, onNavigate, authControls
         {mobileMenuOpen && (
           <div id="landing-mobile-menu" className="sm:hidden border-t border-gray-100 dark:border-slate-700 bg-white/90 dark:bg-slate-900/90 backdrop-blur-lg">
             <div className="px-6 py-4 space-y-3">
+              <a href="#year-in-review" onClick={() => setMobileMenuOpen(false)} className="flex items-center gap-1.5 text-sm font-semibold text-[#2d7d7d] dark:text-[#5bbdbd]">
+                <Sparkles className="h-4 w-4" aria-hidden="true" />
+                {reviewYear} in review
+              </a>
               <a href="#features" onClick={() => setMobileMenuOpen(false)} className="block text-sm text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-gray-100">
                 What it shows
               </a>
@@ -138,8 +161,14 @@ export function LandingPage({ onSearch, loading, error, onNavigate, authControls
       </nav>
 
       {/* Hero */}
-      <section className="relative pt-24 pb-10 px-6">
-        <div className="max-w-3xl mx-auto text-center">
+      <section className="relative pt-6 sm:pt-10 pb-10 px-4 sm:px-6">
+        <LandingYearInReview
+          year={reviewYear}
+          loading={loading}
+          onSearchName={q => openSearch(q, true)}
+          onWatchExample={watchExampleReview}
+        />
+        <div className="max-w-3xl mx-auto text-center mt-14 sm:mt-20">
           <h1 className="animate-fade-up animate-delay-150 font-serif text-5xl md:text-6xl lg:text-7xl font-bold tracking-tight text-[#1e293b] dark:text-gray-100 mb-4 leading-[1.05]">
             See your research
             <br />
@@ -152,7 +181,7 @@ export function LandingPage({ onSearch, loading, error, onNavigate, authControls
 
           {/* Search area — name search primary */}
           <div className="relative z-[5] animate-fade-up-scale animate-delay-350 w-full max-w-xl mx-auto">
-            <NameSearchInput onSearch={(q) => { setInitialSearchQuery(q); setShowScholarSearch(true); }} isLoading={loading} />
+            <NameSearchInput onSearch={(q) => openSearch(q, false)} isLoading={loading} />
           </div>
 
           <div className="animate-fade-up animate-delay-350 mt-4 flex flex-wrap items-center justify-center gap-x-5 gap-y-3">
@@ -183,9 +212,6 @@ export function LandingPage({ onSearch, loading, error, onNavigate, authControls
             </div>
           )}
 
-          <p className="animate-fade-up animate-delay-350 mt-4 text-sm text-[#2d7d7d] dark:text-[#5bbdbd]">
-            New: your <span className="font-semibold">{new Date().getFullYear()} in review</span>, a one-page card of your research year to post on LinkedIn, X, Bluesky or Threads. Open your profile and click “Year in review”. Free, no account needed.
-          </p>
           <p className="animate-fade-up animate-delay-350 mt-3 text-xs text-[#94a3b8] dark:text-gray-500">
             Free and open source, no ads. A few fresh Google Scholar lookups without an account (they cost us an API call each); cached profiles, shared links and OpenAlex profiles are unlimited. Numbers are context, not verdict.
           </p>
@@ -286,7 +312,7 @@ export function LandingPage({ onSearch, loading, error, onNavigate, authControls
             </p>
 
             <div className="relative z-[5] max-w-xl mx-auto mb-3">
-              <NameSearchInput onSearch={(q) => { setInitialSearchQuery(q); setShowScholarSearch(true); }} isLoading={loading} />
+              <NameSearchInput onSearch={(q) => openSearch(q, false)} isLoading={loading} />
             </div>
 
             <p className="text-xs text-white/40 italic mb-5">
@@ -307,8 +333,11 @@ export function LandingPage({ onSearch, loading, error, onNavigate, authControls
 
       <ScholarSearchModal
         isOpen={showScholarSearch}
-        onClose={() => { setShowScholarSearch(false); setInitialSearchQuery(''); }}
-        onSelect={onSearch}
+        onClose={() => { setShowScholarSearch(false); setInitialSearchQuery(''); searchForReviewRef.current = false; }}
+        onSelect={url => {
+          if (searchForReviewRef.current) requestReviewAutoplay(reviewYear);
+          onSearch(url);
+        }}
         initialQuery={initialSearchQuery}
       />
     </main>
