@@ -37,7 +37,7 @@ export function StoryPreview({ className = '' }: { className?: string }) {
   return (
     <div
       aria-hidden="true"
-      className={`relative aspect-[9/16] overflow-hidden rounded-2xl text-[color:var(--s-text)] shadow-elevated ring-1 ring-black/10 [container-type:inline-size] ${className}`}
+      className={`relative aspect-[9/16] overflow-hidden rounded-2xl text-left text-[color:var(--s-text)] shadow-elevated ring-1 ring-black/10 [container-type:inline-size] ${className}`}
       style={skinVars(skin)}
     >
       <StoryBackdrop key={`bg-${step}`} skin={skin} animate={!reduced} />
