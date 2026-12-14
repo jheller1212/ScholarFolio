@@ -20,9 +20,8 @@
     "noUnusedParameters": true,
     "noFallthroughCasesInSwitch": true,
 
-    /* describe/it/expect in src/services/metrics/__tests__, chrome.* in the
-       browser-extension entry points (src/background.ts, src/content.tsx) */
-    "types": ["vitest/globals", "chrome"]
+    /* describe/it/expect globals in the vitest files under src */
+    "types": ["vitest/globals"]
   },
   "include": ["src"]
 }
