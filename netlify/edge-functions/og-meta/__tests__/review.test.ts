@@ -50,7 +50,7 @@ describe('year card head', () => {
   it('swaps title, description, image and og:url for a ?review link', () => {
     const { tags, title } = buildHead({ data: DATA, authorId: 'ABC', claimedSlug: 'ada-lovelace', review: { year: YEAR, theme: 'vivid' } });
     expect(title).toBe(`Ada Lovelace's ${YEAR} in research`);
-    expect(tags).toContain(`<meta property="og:title" content="Ada Lovelace&#39;s`.replace('&#39;', "'"));
+    expect(tags).toContain(`<meta property="og:title" content="Ada Lovelace's ${YEAR} in research" />`);
     expect(tags).toContain(`content="https://scholarfolio.org/og/yir/${YEAR}/ABC.png?v=2026-12-10&amp;theme=vivid"`);
     expect(tags).toMatch(/<meta name="twitter:image" content="https:\/\/scholarfolio.org\/og\/yir\//);
     expect(tags).toContain('<meta name="twitter:card" content="summary_large_image" />');
