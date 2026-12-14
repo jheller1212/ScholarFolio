@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo, lazy, Suspense } from 'react';
-import { Search, ArrowLeft, BookOpen, Users, LineChart, Network, BarChart as ChartBar, User, Unlock, BadgeCheck, Globe, FileText, MessageSquare, MapPin, AlertTriangle, Sparkles } from 'lucide-react';
+import { Search, ArrowLeft, BookOpen, Users, LineChart, Network, BarChart as ChartBar, User, Unlock, BadgeCheck, Globe, FileText, MessageSquare, MapPin, AlertTriangle, Gift } from 'lucide-react';
 import { EmbedModal } from './EmbedModal';
 import { YearInReviewModal } from './YearInReviewModal';
 import { YearInReviewBanner } from './yearInReview/YearInReviewBanner';
@@ -280,7 +280,7 @@ export function ProfileView({
               aria-label={`${reviewYears[0]} in review`}
               className="nav-link inline-flex min-h-[40px] min-w-[40px] items-center justify-center gap-1.5 rounded-lg px-2 text-xs font-semibold text-[#1f5c5c] dark:text-[#5bbdbd] hover:bg-[#eaf4f4] dark:hover:bg-[#2d7d7d]/20 sm:min-h-0 sm:py-1.5"
             >
-              <Sparkles className="h-4 w-4" aria-hidden="true" />
+              <Gift className="h-4 w-4" aria-hidden="true" />
               <span className="hidden sm:inline">{reviewYears[0]} in review</span>
             </button>
 

@@ -40,9 +40,14 @@ export interface SlideCopy {
   sentence: string;
 }
 
+/** Entrance timing, in 70 ms steps; shared by the story and the video. */
+export const STORY_STEP_MS = 70;
+export const STAGE = { pre: 0, title: 3, number: 5, post: 10, sub: 15, note: 17, extra: 18 } as const;
+
 export const SUMMARY_COPY = {
   title: (year: number) => `That was your ${year}.`,
   cta: 'Share your year',
+  visitorCta: 'Unwrap your own year',
 };
 
 function isLeap(y: number): boolean {
@@ -92,7 +97,7 @@ function joinSentence(parts: Array<string | undefined | null>): string {
 export function slideCopy(slide: Exclude<StorySlide, { id: 'summary' }>, today: Date = new Date()): SlideCopy {
   switch (slide.id) {
     case 'intro': {
-      const sub = "Let's unwrap it.";
+      const sub = 'Short and sweet. Like a good abstract.';
       return {
         kicker: slide.name,
         pre: `${firstName(slide.name)}, your`,

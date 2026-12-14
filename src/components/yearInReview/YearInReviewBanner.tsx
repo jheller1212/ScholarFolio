@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Play, Sparkles, X } from 'lucide-react';
+import { Play, Gift, X } from 'lucide-react';
 import { dismissReviewBanner, isReviewBannerDismissed } from '../../lib/yearInReview/autoplay';
 import { firstName } from '../../lib/yearInReview/slides';
 
@@ -24,11 +24,11 @@ export function YearInReviewBanner({ name, year, onPlay }: YearInReviewBannerPro
       <div className="relative flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex items-start gap-3">
           <span className="mt-0.5 flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-xl bg-white/15">
-            <Sparkles className="h-5 w-5" aria-hidden="true" />
+            <Gift className="h-5 w-5" aria-hidden="true" />
           </span>
           <div>
             <p className="font-serif text-lg font-bold leading-tight sm:text-xl">See {firstName(name)}&rsquo;s {year} in review</p>
-            <p className="mt-0.5 text-sm text-white/80">Papers, citations and co-authors of the year as a short animated story, ready to share.</p>
+            <p className="mt-0.5 text-sm text-white/80">Papers, citations and new co-authors. Thirty seconds, then share it.</p>
           </div>
         </div>
         <button

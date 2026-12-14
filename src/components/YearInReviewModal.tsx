@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { X, Download, Share2, Copy, Check, Loader2, Sparkles, Play } from 'lucide-react';
+import { X, Download, Share2, Copy, Check, Loader2, Gift, Play } from 'lucide-react';
 import type { Author } from '../types/scholar';
 import { availableReviewYears, buildCaption, computeYearInReview, type CaptionOptions } from '../lib/yearInReview/compute';
 import { CARD_SIZES, renderYearCardSvg, type CardFormat, type CardTheme } from '../lib/yearInReview/card';
@@ -188,7 +188,7 @@ export function YearInReviewModal({ isOpen, onClose, author, profileUrl, sourceN
         <div className="flex items-start justify-between gap-4 p-5 border-b border-gray-100 dark:border-slate-800">
           <div>
             <h2 id="yir-title" className="flex items-center gap-2 text-lg font-semibold text-gray-900 dark:text-white">
-              <Sparkles className="h-5 w-5 text-[#2d7d7d]" aria-hidden="true" />
+              <Gift className="h-5 w-5 text-[#2d7d7d]" aria-hidden="true" />
               {review.year} in review
             </h2>
             <p className="mt-1 text-sm text-gray-600 dark:text-gray-300">

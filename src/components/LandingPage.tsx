@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { CheckCircle, BarChart, BookOpen, ArrowRight, Menu, X, ExternalLink, Link, Globe, Gauge, TrendingUp, Unlock, Sparkles } from 'lucide-react';
+import { CheckCircle, BarChart, BookOpen, ArrowRight, Menu, X, ExternalLink, Link, Globe, Gauge, TrendingUp, Unlock, Gift } from 'lucide-react';
 import { SearchBar } from './SearchBar';
 import { ScholarSearchModal } from './ScholarSearchModal';
 import { NameSearchInput } from './NameSearchInput';
@@ -94,7 +94,7 @@ export function LandingPage({ onSearch, loading, error, onNavigate, authControls
           </div>
           <div className="hidden sm:flex items-center gap-5">
             <a href="#year-in-review" className="nav-link inline-flex items-center gap-1 text-xs font-semibold text-[#2d7d7d] dark:text-[#5bbdbd] hover:text-[#1f5c5c] dark:hover:text-white transition-colors">
-              <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+              <Gift className="h-3.5 w-3.5" aria-hidden="true" />
               {reviewYear} in review
             </a>
             <a href="#features" className="nav-link text-xs font-medium text-gray-500 dark:text-gray-400 hover:text-gray-900 dark:hover:text-gray-100 transition-colors">
@@ -138,7 +138,7 @@ export function LandingPage({ onSearch, loading, error, onNavigate, authControls
           <div id="landing-mobile-menu" className="sm:hidden border-t border-gray-100 dark:border-slate-700 bg-white/90 dark:bg-slate-900/90 backdrop-blur-lg">
             <div className="px-6 py-4 space-y-3">
               <a href="#year-in-review" onClick={() => setMobileMenuOpen(false)} className="flex items-center gap-1.5 text-sm font-semibold text-[#2d7d7d] dark:text-[#5bbdbd]">
-                <Sparkles className="h-4 w-4" aria-hidden="true" />
+                <Gift className="h-4 w-4" aria-hidden="true" />
                 {reviewYear} in review
               </a>
               <a href="#features" onClick={() => setMobileMenuOpen(false)} className="block text-sm text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-gray-100">

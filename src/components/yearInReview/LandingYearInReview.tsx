@@ -1,4 +1,4 @@
-import { Play, Sparkles } from 'lucide-react';
+import { Play, Gift } from 'lucide-react';
 import { NameSearchInput } from '../NameSearchInput';
 import { StoryPreview } from './StoryPreview';
 
@@ -26,7 +26,7 @@ export function LandingYearInReview({ year, loading, onSearchName, onWatchExampl
       <div className="relative grid grid-cols-[1fr_auto] items-start gap-x-4 gap-y-4 sm:gap-x-6">
         <div className="min-w-0">
           <p className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-2.5 py-1 text-[11px] font-semibold uppercase tracking-wider text-[#8fd3d3]">
-            <Sparkles className="h-3.5 w-3.5" aria-hidden="true" /> New for {year}
+            <Gift className="h-3.5 w-3.5" aria-hidden="true" /> New for {year}
           </p>
           <h2 id="landing-yir-title" className="mt-2 font-serif text-3xl font-bold leading-[1.05] sm:text-5xl">
             Your {year} <span className="text-[#5eb5b5]">in review</span>
