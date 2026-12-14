@@ -9,15 +9,19 @@ export function generateOpenAccessParagraph(data: Author): string | null {
   const oa = data.openAccess;
   if (!oa || oa.total === 0) return null;
 
-  let pctLabel: string;
-  if (oa.oaPercent >= 90) pctLabel = 'Nearly all';
-  else if (oa.oaPercent >= 70) pctLabel = `A large majority (${oa.oaPercent}%)`;
-  else if (oa.oaPercent >= 50) pctLabel = `Over half (${oa.oaPercent}%)`;
-  else if (oa.oaPercent >= 30) pctLabel = `About a third (${oa.oaPercent}%)`;
-  else if (oa.oaPercent >= 10) pctLabel = `A smaller share (${oa.oaPercent}%)`;
-  else pctLabel = `A small fraction (${oa.oaPercent}%)`;
-
-  let paragraph = `${pctLabel} of ${pn.possessive} indexed publications are openly accessible.`;
+  let paragraph: string;
+  if (oa.oa === 0 || oa.oaPercent === 0) {
+    paragraph = `None of ${pn.possessive} ${oa.total} indexed works are flagged as open access in OpenAlex.`;
+  } else {
+    let pctLabel: string;
+    if (oa.oaPercent >= 90) pctLabel = 'Nearly all';
+    else if (oa.oaPercent >= 70) pctLabel = `A large majority (${oa.oaPercent}%)`;
+    else if (oa.oaPercent >= 50) pctLabel = `Over half (${oa.oaPercent}%)`;
+    else if (oa.oaPercent >= 30) pctLabel = `About a third (${oa.oaPercent}%)`;
+    else if (oa.oaPercent >= 10) pctLabel = `A smaller share (${oa.oaPercent}%)`;
+    else pctLabel = `A small fraction (${oa.oaPercent}%)`;
+    paragraph = `${pctLabel} of ${pn.possessive} indexed publications are openly accessible.`;
+  }
 
   // Add breakdown if there's meaningful variety
   const parts: string[] = [];
@@ -128,17 +132,19 @@ export function generateGeoParagraph(geoData: { mainAuthor: CoAuthorGeoData | nu
     if (continent !== 'other') continents.add(continent);
   }
 
-  let scope: string;
-  if (countryCount >= 10) scope = 'an extensive';
-  else if (countryCount >= 5) scope = 'a broad';
-  else if (countryCount >= 3) scope = 'a moderate';
-  else scope = 'a limited';
+  // Numbers are context, not verdict: a single-country network is stated as a
+  // fact, not graded as "limited".
+  if (countryCount === 1) {
+    return `${capitalizeFirst(pn.possessive)} co-authors with institutional data are concentrated in one country.`;
+  }
 
-  let paragraph = `${capitalizeFirst(pn.possessive)} co-authors span ${countryCount} ${countryCount === 1 ? 'country' : 'countries'}`;
+  let paragraph = `${capitalizeFirst(pn.possessive)} co-authors span ${countryCount} countries`;
   if (continents.size > 1) {
     paragraph += ` across ${continents.size} continents`;
   }
-  paragraph += `, reflecting ${scope} international collaboration network.`;
+  if (countryCount >= 10) paragraph += ', reflecting an extensive international collaboration network.';
+  else if (countryCount >= 5) paragraph += ', reflecting a broad international collaboration network.';
+  else paragraph += '.';
 
   return paragraph;
 }
@@ -157,7 +163,10 @@ export function generateCitationDistributionParagraph(metrics: Author['metrics']
   }
 
   if (metrics.citationHalfLife > 0 && metrics.citationHalfLife < 100) {
-    parts.push(`The citation half-life is ${metrics.citationHalfLife} year${metrics.citationHalfLife !== 1 ? 's' : ''}, meaning half of all citations were received within ${metrics.citationHalfLife} year${metrics.citationHalfLife !== 1 ? 's' : ''} of publication.`);
+    const hl = metrics.citationHalfLife;
+    parts.push(hl === 1
+      ? 'The citation half-life is 1 year: the most recent complete year alone accounts for half of all citations.'
+      : `The citation half-life is ${hl} years: the most recent ${hl} complete years account for half of all citations.`);
   }
 
   if (metrics.ageNormalizedRate > 0) {

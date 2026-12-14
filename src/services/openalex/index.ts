@@ -1,4 +1,4 @@
-import type { JournalRanking, OpenAccessStats, OaStatus } from '../../types/scholar';
+import type { OpenAccessStats, OaStatus } from '../../types/scholar';
 import { findOpenAlexAuthor, oaFetchJson, OA_API_URL, OA_EMAIL } from './author-lookup';
 import { fetchAuthorEnrichmentWorks } from './works';
 
@@ -73,7 +73,15 @@ export class OpenAlexService {
       let matchedWorks = 0, openAlexCitations = 0;
       const citationTitles = new Set<string>();
 
-      const works = await worksPromise;
+      const { works, incomplete } = await worksPromise;
+      // A works list with holes would give an OA % and a repository breakdown
+      // over a biased sample. Report "unavailable" instead (the UI already
+      // handles null); the fetch is not cached when incomplete, so a reload
+      // retries.
+      if (incomplete) {
+        console.warn('[OpenAlex] Works fetch incomplete — skipping OA stats');
+        return null;
+      }
       for (const work of works) {
         if (!work.title) continue;
         const normalizedTitle = work.title.toLowerCase().replace(/[^a-z0-9]/g, '');
@@ -165,62 +173,11 @@ export class OpenAlexService {
     }
   }
 
-  public async getJournalMetrics(issn: string): Promise<JournalRanking | null> {
-    try {
-      // OpenAlex deprecated /venues in favour of /sources; impact_factor is now
-      // exposed as summary_stats["2yr_mean_citedness"].
-      const data = await oaFetchJson<{ results?: Array<{ x_concepts?: Array<{ score?: number }>; summary_stats?: { '2yr_mean_citedness'?: number } }> }>(
-        `${OA_API_URL}/sources?filter=issn:${issn}`
-      );
-      const source = data?.results?.[0];
-      if (!source) return null;
-
-      return {
-        sjr: this.mapQuartileToSJR(source.x_concepts?.[0]?.score),
-        jcr: source.summary_stats?.['2yr_mean_citedness']?.toFixed(3),
-        abdc: this.mapScoreToABDC(source.x_concepts?.[0]?.score)
-      };
-    } catch (error) {
-      console.error('[OpenAlex] Error fetching journal metrics:', error);
-      return null;
-    }
-  }
-
-  public async searchJournal(name: string): Promise<JournalRanking | null> {
-    try {
-      // OpenAlex deprecated /venues in favour of /sources.
-      const data = await oaFetchJson<{ results?: Array<{ x_concepts?: Array<{ score?: number }>; summary_stats?: { '2yr_mean_citedness'?: number } }> }>(
-        `${OA_API_URL}/sources?search=${encodeURIComponent(name)}&per_page=1`
-      );
-      const source = data?.results?.[0];
-      if (!source) return null;
-
-      return {
-        sjr: this.mapQuartileToSJR(source.x_concepts?.[0]?.score),
-        jcr: source.summary_stats?.['2yr_mean_citedness']?.toFixed(3),
-        abdc: this.mapScoreToABDC(source.x_concepts?.[0]?.score)
-      };
-    } catch (error) {
-      console.error('[OpenAlex] Error searching journal:', error);
-      return null;
-    }
-  }
-
-  private mapQuartileToSJR(score?: number): 'Q1' | 'Q2' | 'Q3' | 'Q4' | undefined {
-    if (!score) return undefined;
-    if (score >= 0.75) return 'Q1';
-    if (score >= 0.5) return 'Q2';
-    if (score >= 0.25) return 'Q3';
-    return 'Q4';
-  }
-
-  private mapScoreToABDC(score?: number): 'A*' | 'A' | 'B' | 'C' | undefined {
-    if (!score) return undefined;
-    if (score >= 0.85) return 'A*';
-    if (score >= 0.7) return 'A';
-    if (score >= 0.5) return 'B';
-    return 'C';
-  }
+  // getJournalMetrics/searchJournal used to live here, deriving an SJR
+  // quartile and an ABDC grade from an OpenAlex concept score. Those grades
+  // are editorial lists, not functions of a topic score, so the mapping was
+  // fabricated; nothing called it. Journal rankings come only from the
+  // curated table in src/data/journalRankings.ts.
 }
 
 export const openAlexService = new OpenAlexService();

@@ -5,6 +5,14 @@ interface GrowthMetrics {
   avgGrowthRate: number;
 }
 
+/**
+ * Citation growth: the plain (unweighted) mean of the year-over-year percentage
+ * changes between the last three COMPLETE years in the citation graph — i.e.
+ * at most two deltas (year −3 → −2 and year −2 → −1). The current year is
+ * excluded because it is still accumulating. A delta whose previous year has
+ * zero citations is skipped. `yearlyGrowthRates` carries each delta keyed by
+ * the later year, so callers can state the exact window they describe.
+ */
 export function calculateGrowthRates(
   citationsPerYear: Record<string, number>,
   timeRange: TimeRange = 'all'

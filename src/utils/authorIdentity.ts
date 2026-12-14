@@ -16,11 +16,34 @@ import {
   canonicalNameKey,
   foldNamePunctuation,
   isRealAuthorName,
+  isTruncationMarker,
   surnamesCompatible,
 } from './names';
 import { editDistanceWithin } from '../lib/editDistance';
 
-export { isRealAuthorName };
+export { isRealAuthorName, isTruncationMarker };
+
+/**
+ * What an author list actually tells us about a publication's authorship.
+ * Google Scholar truncates long lists with a "..." entry and some sources emit
+ * "Unknown" — neither is a person, and a truncated list has MORE authors than
+ * entries, so `authors.length` is wrong in both directions.
+ *
+ * - `count`: the number of real, named authors.
+ * - `truncated`: true when the list carries a truncation marker; the full
+ *   author count is then unknown and the paper is certainly not solo-authored.
+ * - `solo`: exactly one named author and no truncation.
+ */
+export function authorListStats(authors: ReadonlyArray<string> | undefined): {
+  count: number;
+  truncated: boolean;
+  solo: boolean;
+} {
+  const list = authors ?? [];
+  const count = list.filter(isRealAuthorName).length;
+  const truncated = list.some(isTruncationMarker);
+  return { count, truncated, solo: count === 1 && !truncated };
+}
 
 /** Strip diacritics for letter-shape tests, without lowercasing. */
 function bareLetters(token: string): string {

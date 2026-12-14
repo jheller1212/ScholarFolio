@@ -27,6 +27,13 @@ describe('ERC CV builder', () => {
     expect(text).toContain('ORCID 0000-0001-2345-6789');
   });
 
+  it('writes the name as "Family name, First name"', () => {
+    const text = textOf(buildErc(data, null, undefined));
+    expect(text).toContain('Lovelace, Ada');
+    const dutch = textOf(buildErc({ ...data, name: 'Ko de Ruyter' } as Author, null, undefined));
+    expect(dutch).toContain('de Ruyter, Ko');
+  });
+
   it('drops the pre-2025 PI-profile sections', () => {
     const text = textOf(buildErc(data, null, undefined));
     expect(text).not.toContain('Narrative on Track Record');

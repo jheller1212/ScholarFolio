@@ -8,6 +8,10 @@ export interface Topic {
 export interface JournalRanking {
   sjr?: 'Q1' | 'Q2' | 'Q3' | 'Q4';
   jcr?: string; // Impact factor as string (e.g., "5.342")
+  /** JCR edition year the `jcr` impact factor was taken from (e.g. 2021). Always set when `jcr` is. */
+  jcrYear?: number;
+  /** Edition label of the ranking lists the ABS/ABDC/SJR grades come from, when known (e.g. "ABS AJG 2021"). */
+  edition?: string;
   ft50?: boolean;
   abs?: '4*' | '4' | '3' | '2' | '1';
   abdc?: 'A*' | 'A' | 'B' | 'C';

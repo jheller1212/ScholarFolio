@@ -1,24 +1,24 @@
-import type { Publication, TimeRange } from '../../../types/scholar';
+import type { Publication } from '../../../types/scholar';
 
 /**
- * Citation Half-Life: How many years back (from the most recent year) you need
- * to go to account for 50% of total citations. A short half-life means impact
- * is recent; a long one means sustained/classic influence.
+ * Citation Half-Life: how many of the most recent COMPLETE years, counted back
+ * from the last complete year, account for 50% of all citations in the
+ * citation graph. A value of 3 means the last three complete years hold half
+ * of all citations. The current (partial) year is excluded, as it is for the
+ * growth and trend metrics — including it made the half-life look shorter
+ * every January, when the current year has almost no citations yet.
+ *
+ * This is a property of WHEN citations arrived, not of how old the cited
+ * papers were when cited.
  */
 export function calculateCitationHalfLife(
   citationsPerYear: Record<string, number>,
-  timeRange: TimeRange = 'all'
+  currentYear = new Date().getFullYear()
 ): number {
-  const currentYear = new Date().getFullYear();
+  const lastCompleteYear = currentYear - 1;
   const years = Object.keys(citationsPerYear)
     .map(Number)
-    .filter(y => {
-      switch (timeRange) {
-        case '5y': return y > currentYear - 5;
-        case '10y': return y > currentYear - 10;
-        default: return true;
-      }
-    })
+    .filter(y => Number.isFinite(y) && y <= lastCompleteYear)
     .sort((a, b) => b - a); // most recent first
 
   if (years.length === 0) return 0;
@@ -32,11 +32,11 @@ export function calculateCitationHalfLife(
   for (const year of years) {
     cumulative += citationsPerYear[year] || 0;
     if (cumulative >= halfTotal) {
-      return currentYear - year;
+      return lastCompleteYear - year + 1;
     }
   }
 
-  return currentYear - years[years.length - 1];
+  return lastCompleteYear - years[years.length - 1] + 1;
 }
 
 /**
@@ -63,20 +63,16 @@ export function calculateCitationGini(publications: Publication[]): number {
 }
 
 /**
- * Age-Normalized Citation Rate: Total citations divided by career span in years.
- * More meaningful than raw citation count for comparing researchers at different
- * career stages.
+ * Age-Normalized Citation Rate: total citations divided by the number of
+ * complete career years (first publication year through the last complete
+ * year; see `completeCareerYears`). The span comes from publication years, not
+ * from the citation graph, so it is the same for Google Scholar and OpenAlex
+ * profiles.
  */
 export function calculateAgeNormalizedRate(
   totalCitations: number,
-  citationsPerYear: Record<string, number>
+  careerYears: number
 ): number {
-  const years = Object.keys(citationsPerYear).map(Number);
-  if (years.length === 0) return 0;
-
-  const firstYear = Math.min(...years);
-  const currentYear = new Date().getFullYear();
-  const careerYears = Math.max(1, currentYear - firstYear);
-
-  return Number((totalCitations / careerYears).toFixed(1));
+  const years = Math.max(1, careerYears);
+  return Number((totalCitations / years).toFixed(1));
 }

@@ -1,13 +1,24 @@
-// Journal rankings data with extended information
+// Journal rankings data with extended information.
+//
+// Provenance: every `jcr` value is a Clarivate Journal Impact Factor from the
+// JCR 2021 edition (`jcrYear: 2021`), so the UI must label it "JIF 2021", not
+// "IF". Nature, Science and PNAS carry a JIF only: neither the ABS Academic
+// Journal Guide nor the ABDC list ranks them, so they have no ABS/ABDC grade.
+import type { JournalRanking } from '../types/scholar';
 import { normalizeVenueName } from '../utils/venue';
 
-export const JOURNAL_RANKINGS: Record<string, {
-  sjr?: 'Q1' | 'Q2' | 'Q3' | 'Q4';
-  jcr?: string;
-  ft50?: boolean;
-  abs?: '4*' | '4' | '3' | '2' | '1';
-  abdc?: 'A*' | 'A' | 'B' | 'C';
-}> = {
+const JCR_YEAR = 2021;
+
+/** Attach the JCR edition year to every entry that carries an impact factor. */
+function withJcrYear(entries: Record<string, JournalRanking>): Record<string, JournalRanking> {
+  const out: Record<string, JournalRanking> = {};
+  for (const [name, r] of Object.entries(entries)) {
+    out[name] = r.jcr ? { ...r, jcrYear: JCR_YEAR } : { ...r };
+  }
+  return out;
+}
+
+export const JOURNAL_RANKINGS: Record<string, JournalRanking> = withJcrYear({
   // FT50 Journals (Complete list)
   'academy of management journal': { sjr: 'Q1', jcr: '10.192', ft50: true, abs: '4*', abdc: 'A*' },
   'academy of management review': { sjr: 'Q1', jcr: '11.784', ft50: true, abs: '4*', abdc: 'A*' },
@@ -60,10 +71,10 @@ export const JOURNAL_RANKINGS: Record<string, {
   'strategic management journal': { sjr: 'Q1', jcr: '7.841', ft50: true, abs: '4*', abdc: 'A*' },
   'the accounting review': { sjr: 'Q1', jcr: '4.562', ft50: true, abs: '4*', abdc: 'A*' },
 
-  // Non-FT50 Journals
-  'proceedings of the national academy of sciences': { sjr: 'Q1', jcr: '11.205', abs: '4*', abdc: 'A*' },
-  'nature': { sjr: 'Q1', jcr: '49.962', abs: '4*', abdc: 'A*' },
-  'science': { sjr: 'Q1', jcr: '41.845', abs: '4*', abdc: 'A*' },
+  // Non-FT50 Journals. Nature, Science and PNAS: JIF only — not in ABS or ABDC.
+  'proceedings of the national academy of sciences': { sjr: 'Q1', jcr: '11.205' },
+  'nature': { sjr: 'Q1', jcr: '49.962' },
+  'science': { sjr: 'Q1', jcr: '41.845' },
   'psychological science': { sjr: 'Q1', jcr: '6.585', abs: '4', abdc: 'A*' },
   'journal of experimental psychology': { sjr: 'Q1', jcr: '4.670', abs: '4', abdc: 'A*' },
   'psychological review': { sjr: 'Q1', jcr: '8.216', abs: '4*', abdc: 'A*' },
@@ -85,46 +96,65 @@ export const JOURNAL_RANKINGS: Record<string, {
   'journal of retailing and consumer services': { sjr: 'Q1', jcr: '7.135', abs: '2', abdc: 'A' },
   'frontiers in sports and active living': { sjr: 'Q2', jcr: '2.231', abdc: 'C' },
   'advances in consumer research': { sjr: 'Q2', abs: '2', abdc: 'B' }
-};
+});
 
-// Helper function to find matching journal with strict matching logic
-export function findJournalRanking(venue: string) {
-  if (!venue) return undefined;
+// PNAS is the one journal whose name the venue normaliser destroys
+// (`proceedings…` is treated as a conference tail), so it is keyed by hand.
+const PNAS_KEY = 'pnas';
+const PNAS_PATTERN = /^\s*(?:pnas|proc(?:eedings|\.)?\s+(?:of\s+)?(?:the\s+)?nat(?:ional|l\.?)\s+acad(?:emy|\.?)\s+(?:of\s+)?sci(?:ences|\.?)\b.*)\s*$/i;
 
-  const baseVenue = normalizeVenueName(venue);
-  if (!baseVenue || baseVenue.length < 3) return undefined;
+/**
+ * The key a venue string is looked up under. Uses the SAME normaliser as the
+ * narrative's venue counter so a journal that is counted is also found
+ * ("The Accounting Review" loses its article in both places), with PNAS
+ * special-cased because the normaliser strips "proceedings…".
+ */
+export function journalLookupKey(venue: string): string {
+  if (!venue) return '';
+  const stripped = venue.replace(/,.*$/, '');
+  if (PNAS_PATTERN.test(stripped)) return PNAS_KEY;
+  return normalizeVenueName(venue);
+}
 
-  // Try exact match first
-  if (JOURNAL_RANKINGS[baseVenue]) {
-    return JOURNAL_RANKINGS[baseVenue];
-  }
+// Data keys normalised with the same function as incoming venues.
+const RANKINGS_BY_KEY = new Map<string, JournalRanking>();
+for (const [name, ranking] of Object.entries(JOURNAL_RANKINGS)) {
+  const key = journalLookupKey(name);
+  if (key && !RANKINGS_BY_KEY.has(key)) RANKINGS_BY_KEY.set(key, ranking);
+}
 
-  // Try substring containment: venue must fully contain the journal name
-  // or the journal name must fully contain the venue
-  for (const [journal, ranking] of Object.entries(JOURNAL_RANKINGS)) {
-    if (baseVenue.includes(journal) || journal.includes(baseVenue)) {
-      // Ensure the shorter string is at least 90% the length of the longer
-      // to prevent "journal of finance" matching "journal of financial economics"
-      const ratio = Math.min(baseVenue.length, journal.length) / Math.max(baseVenue.length, journal.length);
-      if (ratio >= 0.85) {
-        return ranking;
-      }
-    }
-  }
+/** Minimum share of tokens two same-length names must share to be the same journal. */
+const TOKEN_MATCH_RATIO = 0.9;
 
-  // Strict word matching: ALL significant words must match (not just 80%)
-  const venueWords = baseVenue.split(' ').filter(w => w.length > 2);
-  for (const [journal, ranking] of Object.entries(JOURNAL_RANKINGS)) {
-    const journalWords = journal.split(' ').filter(w => w.length > 2);
+/**
+ * Find the ranking for a venue. Matches only when the normalised venue is the
+ * journal name exactly (known ISO-4 abbreviations expand inside the
+ * normaliser, so "J Mark Res" still resolves), or when both have the same
+ * number of tokens and at least 90% of them coincide (a reordering or a
+ * single differing token in a long name). There is deliberately NO substring
+ * or word-subset matching: it tagged "International Journal of Research in
+ * Marketing" as Journal of Marketing Research and "Journal of Applied Social
+ * Psychology" as Journal of Applied Psychology.
+ */
+export function findJournalRanking(venue: string): JournalRanking | undefined {
+  const key = journalLookupKey(venue);
+  if (!key || key.length < 3) return undefined;
 
-    // All words in the shorter list must appear in the longer list
-    const shorter = venueWords.length <= journalWords.length ? venueWords : journalWords;
-    const longer = venueWords.length <= journalWords.length ? journalWords : venueWords;
-    const allMatch = shorter.every(word => longer.includes(word));
+  const exact = RANKINGS_BY_KEY.get(key);
+  if (exact) return exact;
 
-    if (allMatch && shorter.length >= 3) {
-      return ranking;
-    }
+  const venueTokens = key.split(' ').filter(Boolean);
+  if (venueTokens.length === 0) return undefined;
+  const venueSet = new Set(venueTokens);
+
+  for (const [journalKey, ranking] of RANKINGS_BY_KEY) {
+    const journalTokens = journalKey.split(' ').filter(Boolean);
+    if (journalTokens.length !== venueTokens.length) continue;
+    const journalSet = new Set(journalTokens);
+    if (journalSet.size !== venueSet.size) continue;
+    let shared = 0;
+    for (const t of venueSet) if (journalSet.has(t)) shared++;
+    if (shared / venueSet.size >= TOKEN_MATCH_RATIO) return ranking;
   }
 
   return undefined;

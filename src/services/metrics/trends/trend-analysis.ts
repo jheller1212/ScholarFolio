@@ -1,26 +1,21 @@
 import type { TimeRange } from '../../../types/scholar';
 
+/**
+ * Impact trend: the slope of an ordinary-least-squares line fitted through
+ * citations per year over ALL complete years in the citation graph (the current
+ * year is excluded). "Increasing" when the slope exceeds 5% of the mean annual
+ * citations (at least 1 citation/year), "decreasing" below −5%, else "stable".
+ */
 export function calculateImpactTrend(
-  citationsPerYear: Record<string, number>,
-  timeRange: TimeRange = 'all'
+  citationsPerYear: Record<string, number>
 ): 'increasing' | 'stable' | 'decreasing' {
   const now = new Date();
   const currentYear = now.getFullYear();
 
-  // Filter years based on time range, excluding the current incomplete year
+  // All complete years, excluding the current incomplete year
   const years = Object.keys(citationsPerYear)
     .map(Number)
-    .filter(year => {
-      if (year >= currentYear) return false; // Exclude current incomplete year
-      switch (timeRange) {
-        case '5y':
-          return year > currentYear - 5;
-        case '10y':
-          return year > currentYear - 10;
-        default:
-          return true;
-      }
-    })
+    .filter(year => year < currentYear)
     .sort((a, b) => a - b);
 
   if (years.length < 2) {

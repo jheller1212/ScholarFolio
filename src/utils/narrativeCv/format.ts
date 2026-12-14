@@ -2,6 +2,8 @@
 // can be unit-tested and reused without pulling the Word library in.
 
 import type { Author, OpenAccessStats, Publication } from '../../types/scholar';
+import { isRealAuthorName } from '../names';
+import { splitSentences } from '../../lib/narrative/leadSentences';
 
 export function stripMarkdown(text: string): string {
   return text.replace(/\*\*(.*?)\*\*/g, '$1');
@@ -59,9 +61,13 @@ export function selectKeyOutputs(publications: Publication[], limit = 10): Publi
 /**
  * Author list for an output entry. NWO forbids "et al." so committees can see
  * the applicant's position; other formats may cap very long lists.
+ *
+ * Google Scholar's "..." truncation marker (and "Unknown" placeholders) are
+ * dropped: the marker is not a name, and left in it reads as an "et al." the
+ * funder has forbidden. The researcher completes a truncated list by hand.
  */
 export function formatAuthors(authors: string[], max = Infinity): string {
-  const names = authors.map(a => a.trim()).filter(Boolean);
+  const names = authors.map(a => a.trim()).filter(a => a && isRealAuthorName(a));
   if (names.length <= max) return names.join(', ');
   return `${names.slice(0, max).join(', ')} et al.`;
 }
@@ -69,10 +75,13 @@ export function formatAuthors(authors: string[], max = Infinity): string {
 // Author-level metrics (h-index, citation totals) are not allowed in the NWO CV.
 const METRIC_SENTENCE = /h-index|i10|citation|\bcited\b|impact factor/i;
 
-/** Strip markdown and drop whole sentences that cite author-level metrics. */
+/**
+ * Strip markdown and drop whole sentences that cite author-level metrics.
+ * Sentence splitting reuses the narrative's scanner rather than a lookbehind
+ * regex, which iOS < 16.4 rejects at parse time.
+ */
 export function dropMetricSentences(text: string): string {
-  return stripMarkdown(text)
-    .split(/(?<=[.!?])\s+/)
+  return splitSentences(stripMarkdown(text))
     .filter(sentence => !METRIC_SENTENCE.test(sentence))
     .join(' ')
     .trim();

@@ -1,3 +1,7 @@
+import { h5SinceYear } from '../services/metrics/citation/h-index';
+
+const H5_SINCE_YEAR = h5SinceYear();
+
 export const metricInfo = {
   citations: {
     description: "Total number of times all publications have been cited by other works",
@@ -12,9 +16,9 @@ export const metricInfo = {
     link: "https://en.wikipedia.org/wiki/Citation_impact#Citations_per_paper"
   },
   citationGrowth: {
-    description: "Average year-over-year percentage change in citations over the last three complete years, calculated using a weighted average that emphasizes recent growth.\n\nExample calculation:\nYear 1 (2021): 100 citations\nYear 2 (2022): 120 citations (+20%)\nYear 3 (2023): 150 citations (+25%)\nGrowth Rate = (20% + 25% + 25%) / 3 = +23.3%\n\nNegative example:\nYear 1 (2021): 200 citations\nYear 2 (2022): 180 citations (-10%)\nYear 3 (2023): 170 citations (-5.6%)\nGrowth Rate = (-10% + -5.6% + -5.6%) / 3 = -7.1%",
-    pros: "• Focuses on recent impact trajectory\n• Uses multiple years to smooth out annual fluctuations\n• Excludes current incomplete year for accuracy\n• Provides clear growth trajectory indicator\n• Helps identify rising research influence",
-    cons: "• May not reflect very recent publications\n• Sensitive to field citation patterns\n• Three-year window might miss longer patterns\n• Growth rates can be volatile for small citation counts",
+    description: "The plain average of the year-over-year percentage changes in citations between the last three complete years in the citation graph — that is, at most two changes (year −3 → −2 and year −2 → −1). The current year is left out because it is still accumulating; a change whose previous year had zero citations is skipped.\n\nExample calculation:\n2021: 100 citations\n2022: 120 citations (+20% vs 2021)\n2023: 150 citations (+25% vs 2022)\nGrowth Rate = (20% + 25%) / 2 = +22.5%\n\nNegative example:\n2021: 200 citations\n2022: 180 citations (−10%)\n2023: 170 citations (−5.6%)\nGrowth Rate = (−10% + −5.6%) / 2 = −7.8%",
+    pros: "• Focuses on recent impact trajectory\n• Excludes the current incomplete year\n• Simple to recompute from the citation chart",
+    cons: "• Only two year-over-year changes, so one unusual year moves it a lot\n• Volatile for small citation counts\n• Sensitive to field citation patterns",
     link: "https://en.wikipedia.org/wiki/Citation_impact#Citation_velocity"
   },
   peak: {
@@ -24,15 +28,15 @@ export const metricInfo = {
     link: "https://en.wikipedia.org/wiki/Citation_impact#Citation_patterns"
   },
   trend: {
-    description: "Citation trend analysis based on the last three complete years of data, calculated using a sophisticated algorithm that considers both absolute changes and relative growth rates.",
-    pros: "Provides nuanced insight into recent research momentum and helps identify emerging research leaders.",
-    cons: "May not reflect very recent publications still accumulating citations and field-specific patterns.",
+    description: "The direction of a straight line fitted (ordinary least squares) through citations per year over ALL complete years in the citation graph; the current year is left out. 'Increasing' when the line rises by more than 5% of the average annual citations per year (and by at least 1 citation), 'decreasing' when it falls by more than that, otherwise 'stable'.",
+    pros: "Uses every complete year, so a single unusual year does not flip it. The 5% threshold scales with citation volume.",
+    cons: "A long career with an early peak reads as 'decreasing' even when recent years are steady. Does not reflect papers still accumulating citations.",
     link: "https://en.wikipedia.org/wiki/Citation_impact#Citation_trends"
   },
   citationsPerYear: {
-    description: "Average number of citations received per year, calculated by dividing the total number of citations by the number of years since the first publication.\n\nExample calculation:\nTotal citations: 1000\nFirst publication year: 2018\nCurrent year: 2024\nYears active: 6\nCitations per year = 1000 / 6 = 166.7",
-    pros: "• Normalizes citation impact across different career lengths\n• Accounts for total research span\n• Useful for comparing researchers at different career stages\n• Shows sustained impact over time",
-    cons: "• Can be skewed by highly-cited early papers\n• Doesn't show citation distribution over time\n• May underrepresent recent productivity changes\n• Assumes linear citation accumulation",
+    description: "The average of the yearly citation counts in the citation graph over its complete years (the current year is left out): the sum of those yearly counts divided by the number of years in the graph. Google Scholar's graph starts with the first year that received citations; OpenAlex's covers at most the last ten years.\n\nExample calculation:\nGraph: 2020: 50, 2021: 100, 2022: 150, 2023: 200 (2024 in progress, excluded)\nCitations per year = (50 + 100 + 150 + 200) / 4 = 125",
+    pros: "• Read straight off the citation chart\n• Excludes the current incomplete year",
+    cons: "• Years before the first citation are not in the graph, so this is a per-graph-year mean, not a per-career-year mean (see Citations/Career Year)\n• Does not show how citations are distributed over time",
     link: "https://en.wikipedia.org/wiki/Citation_impact#Time-normalized_metrics"
   },
   acc5: {
@@ -41,40 +45,48 @@ export const metricInfo = {
     cons: "May undervalue seminal older works and disadvantage researchers with longer career histories.",
     link: "https://en.wikipedia.org/wiki/Citation_impact#Time_windows"
   },
+  // One definition of "co-author" is shared by the metric cards, the
+  // Collaboration Insights panel and the network graph (utils/coAuthorCounts.ts):
+  //  - counted over journal-type publications only (books, chapters, theses,
+  //    working papers and preprints are left out; if none is detected, every
+  //    publication counts);
+  //  - a co-author is a named author who is not the profile owner under any
+  //    spelling; Google Scholar's "..." marker and "Unknown" placeholders are
+  //    not authors.
   network: {
-    description: "Total number of unique co-authors across all publications",
+    description: "Number of distinct named co-authors over the researcher's journal-type publications (books, chapters, theses, working papers and preprints are left out; if none is detected, every publication counts). Google Scholar's \"...\" marker on long author lists and \"Unknown\" placeholders are not counted as co-authors, and the researcher's own name variants are excluded.",
     pros: "Demonstrates breadth of research network and collaborative reach within the field.",
-    cons: "May include one-time collaborations and doesn't indicate collaboration frequency or depth.",
+    cons: "May include one-time collaborations and doesn't indicate collaboration frequency or depth. Authors hidden behind Google Scholar's \"...\" marker are not counted.",
     link: "https://en.wikipedia.org/wiki/Scientific_collaboration#Network_analysis"
   },
   collaborationScore: {
-    description: "Percentage of publications with multiple authors",
+    description: "Percentage of journal-type publications that are not single-authored. A publication counts as co-authored when it lists more than one named author or carries Google Scholar's \"...\" marker (hidden authors).",
     pros: "Effectively measures research team integration and collaborative research tendency.",
     cons: "Doesn't reflect individual contribution levels or the quality of collaborations.",
     link: "https://en.wikipedia.org/wiki/Scientific_collaboration"
   },
   coAuthors: {
-    description: "Total number of unique researchers who have co-authored publications",
+    description: "Number of distinct named co-authors over the researcher's journal-type publications — the same count the Collaboration Insights panel and the network graph use. \"...\" markers and \"Unknown\" placeholders are not authors; the researcher's own name variants are excluded.",
     pros: "Shows the size and diversity of research collaborations and academic network.",
     cons: "Doesn't distinguish between frequent collaborators and one-time co-authors.",
     link: "https://en.wikipedia.org/wiki/Co-author"
   },
   topCoAuthor: {
-    description: "Most frequent co-author based on number of shared publications",
+    description: "The co-author who shares the most journal-type publications with the researcher (ties broken by shared citations). The paper count is the same one shown on the network graph.",
     pros: "Identifies strongest research collaborations and key research partnerships.",
     cons: "Doesn't reflect the impact or quality of the collaborative work.",
     link: "https://en.wikipedia.org/wiki/Scientific_collaboration#Collaboration_patterns"
   },
   soloAuthor: {
-    description: "Percentage of publications where the researcher is the sole author",
+    description: "Percentage of journal-type publications with exactly one named author and no \"...\" marker (a truncated author list is never counted as solo).",
     pros: "Clearly demonstrates independent research capability and individual scholarly contributions.",
     cons: "May suggest limited collaboration in fields where team science is increasingly important.",
     link: "https://en.wikipedia.org/wiki/Scientific_collaboration#Solo_research"
   },
   averageAuthors: {
-    description: "Mean number of authors per publication across all works",
+    description: "Mean number of named authors per journal-type publication. Publications whose author list Google Scholar truncates with \"...\" are left out of the mean because their full author count is unknown.",
     pros: "Provides insight into typical research team size and collaboration intensity patterns.",
-    cons: "Doesn't reflect contribution levels or account for field-specific authorship conventions.",
+    cons: "Doesn't reflect contribution levels or account for field-specific authorship conventions. Leaving truncated lists out understates team size for researchers with many large-team papers.",
     link: "https://en.wikipedia.org/wiki/Scientific_collaboration#Team_size"
   },
   hIndex: {
@@ -96,15 +108,15 @@ export const metricInfo = {
     link: "https://scholar.google.com/intl/en/scholar/metrics.html#metrics"
   },
   h5Index: {
-    description: "h-index calculated using only publications from the last 5 years",
-    pros: "Effectively captures recent research impact and current field influence.",
-    cons: "May undervalue important older works and fluctuate more than career-spanning metrics.",
-    link: "https://scholar.google.com/intl/en/scholar/metrics.html#metrics"
+    description: `h-index of the papers published since ${H5_SINCE_YEAR} (the current year and the four before it), using each paper's all-time citation count: the largest h such that h of those papers have at least h citations.\n\nThis is not Google Scholar Metrics' h5-index, which counts the citations a journal's articles received in the last five years. The two measure different things and only coincide by chance.`,
+    pros: "Captures the impact of recent work and is unaffected by older papers.",
+    cons: "Recent papers have had little time to be cited, so it understates researchers whose best work is older. The window moves every January.",
+    link: "https://en.wikipedia.org/wiki/H-index"
   },
   halfLife: {
-    description: "Number of years back from the present needed to account for 50% of total citations. Calculated by summing citations from the most recent year backwards until the cumulative total reaches half of all citations.",
-    pros: "Reveals whether a researcher's impact is recent and growing or driven by classic older works. A short half-life signals current relevance.",
-    cons: "Can be misleading for researchers with very few total citations or a single breakout paper.",
+    description: "How many of the most recent complete years account for half of all citations in the citation graph. Yearly citation counts are added up from the last complete year backwards until the running total reaches 50%; the current year is left out because it is still accumulating. A half-life of 3 means the last three complete years hold half of all citations.\n\nThis describes WHEN citations arrived, not how old the cited papers were.",
+    pros: "Reveals whether a researcher's citations are recent or come mainly from older years. A short half-life signals current attention.",
+    cons: "Says nothing about which papers are cited. Can be misleading for researchers with very few total citations or a single breakout paper.",
     link: "https://en.wikipedia.org/wiki/Citation_impact#Citation_half-life"
   },
   gini: {
@@ -114,15 +126,15 @@ export const metricInfo = {
     link: "https://en.wikipedia.org/wiki/Gini_coefficient"
   },
   ageNormalized: {
-    description: "Total citations divided by career length in years (from first publication year to the current year). Normalizes raw citation count by how long a researcher has been active.\n\nExample: 5,000 citations over a 20-year career = 250 citations/career year.",
+    description: "Total citations divided by the number of complete career years: from the first publication year through the last complete year (the current year is left out; minimum one year). The first year comes from the publication list, not from the citation graph, so it is the same for Google Scholar and OpenAlex profiles.\n\nExample: 5,000 citations, first publication 2005, now 2025 → 20 complete years → 250 citations per career year.",
     pros: "Enables fairer comparison between early-career and established researchers by accounting for career length. Shows sustained impact rate.",
-    cons: "Career start year is approximated from the earliest citation year, which may not match actual career start. Doesn't account for career breaks.",
+    cons: "The first publication year is taken from the indexed record (early misattributed works are filtered as outliers), which may not match the actual career start. Doesn't account for career breaks.",
     link: "https://en.wikipedia.org/wiki/Citation_impact#Time-normalized_metrics"
   },
   pubsPerYear: {
-    description: "Average number of publications per year",
+    description: "Publications dated up to the last complete year, divided by the number of years from the first publication year through the last complete year (minimum one). The current year is left out of both because it is still accumulating. A record whose first publication is in the current year divides all of its works by one.\n\nExample: 24 publications dated 2018–2024 plus 2 in 2025 (in progress) → 24 / 7 = 3.4 per year.",
     pros: "Shows research productivity consistency and output level throughout career.",
-    cons: "Doesn't reflect publication quality or account for varying career stage demands.",
+    cons: "Doesn't reflect publication quality or account for varying career stage demands. Depends on how complete the indexed record is.",
     link: "https://en.wikipedia.org/wiki/Academic_publishing"
   },
   oaPercent: {
@@ -192,7 +204,7 @@ export const metricInfo = {
     link: "https://www.p-index.net/"
   },
   weightedCitations: {
-    description: "Sum of each article's citations multiplied by the researcher's authorship weight for that article, using the Abbas (2011) positional weighting formula.\n\nFor a paper with k authors, the weight of the j-th author is: w = 2(k−j+1) / k(k+1). A sole-authored paper with 100 citations contributes 100; a 4th-of-5 author paper with 100 citations contributes ~27.",
+    description: "Sum of each article's citations multiplied by the researcher's authorship weight for that article, using the Abbas (2011) positional weighting formula.\n\nFor a paper with k authors, the weight of the j-th author is: w = 2(k−j+1) / k(k+1). A sole-authored paper with 100 citations contributes 100; a 4th-of-5 author paper with 100 citations contributes about 13 (w = 2(5−4+1) / (5×6) = 4/30 ≈ 0.133).",
     pros: "Accounts for authorship position when counting total citations. Rewards lead authorship and penalizes free-riding on large author lists.",
     cons: "Assumes author order reflects contribution level, which varies by field. Always lower than raw citation count.",
     link: "https://link.springer.com/article/10.1007/s11192-011-0389-7"

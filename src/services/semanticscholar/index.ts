@@ -66,12 +66,43 @@ export interface S2EnrichmentResult {
 }
 
 /** Normalize a title for matching between Google Scholar and Semantic Scholar */
-function normalizeTitle(title: string): string {
+export function normalizeTitle(title: string): string {
   return title
     .toLowerCase()
     .replace(/[^\w\s]/g, '')
     .replace(/\s+/g, ' ')
     .trim();
+}
+
+/** Minimum share of tokens two titles must share to be the same paper. */
+const TITLE_TOKEN_OVERLAP = 0.9;
+/** The shorter title must be at least this fraction of the longer one's length. */
+const TITLE_LENGTH_RATIO = 0.9;
+
+/**
+ * Whether a Semantic Scholar search hit is the paper we asked for. Accepts
+ * normalised equality, or ≥90% token overlap between titles of similar length
+ * (the shorter at least 90% of the longer, in characters). Substring matching
+ * either way is deliberately NOT accepted: a short title such as "Trust" was
+ * a substring of some unrelated longer title and inherited that paper's
+ * citation and TLDR data.
+ */
+export function titlesMatch(a: string, b: string): boolean {
+  const na = normalizeTitle(a);
+  const nb = normalizeTitle(b);
+  if (!na || !nb) return false;
+  if (na === nb) return true;
+
+  const shorter = Math.min(na.length, nb.length);
+  const longer = Math.max(na.length, nb.length);
+  if (shorter / longer < TITLE_LENGTH_RATIO) return false;
+
+  const ta = new Set(na.split(' '));
+  const tb = new Set(nb.split(' '));
+  let shared = 0;
+  for (const t of ta) if (tb.has(t)) shared++;
+  const union = new Set([...ta, ...tb]).size;
+  return union > 0 && shared / union >= TITLE_TOKEN_OVERLAP;
 }
 
 /**
@@ -160,12 +191,8 @@ export async function enrichWithSemanticScholar(
     if (!originalTitle) continue;
 
     const result = await searchPaperByTitle(originalTitle);
-    if (result) {
-      // Verify the match is reasonable (title similarity)
-      const resultNt = normalizeTitle(result.title);
-      if (resultNt === nt || nt.includes(resultNt) || resultNt.includes(nt)) {
-        papers.set(nt, result);
-      }
+    if (result && titlesMatch(result.title, originalTitle)) {
+      papers.set(nt, result);
     }
 
     // Small delay between title searches to respect rate limits

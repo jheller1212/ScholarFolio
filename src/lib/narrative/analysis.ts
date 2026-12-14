@@ -2,34 +2,14 @@ import type { Author } from '../../types/scholar';
 import { findJournalRanking } from '../../data/journalRankings';
 import { normalizeVenueName } from '../../utils/venue';
 import { THEME_STOP_WORDS } from './stopWords';
+import { getCareerSpan } from '../../services/metrics/career-span';
 
 // Pure text/statistics helpers the narrative paragraphs are built from.
 // Kept free of React so the PDF and narrative-CV exports reuse them verbatim.
 
-export function getCareerSpan(publications: Author['publications']): { firstYear: number; lastYear: number; years: number } {
-  const currentYear = new Date().getFullYear();
-  // Filter out garbage years: must be after 1950 and not in the future
-  let years = publications.map(p => p.year).filter(y => y >= 1950 && y <= currentYear + 1);
-  if (years.length === 0) return { firstYear: 0, lastYear: 0, years: 0 };
-
-  // Remove statistical outliers on the early end (misattributed old publications).
-  // Use IQR-based fence, but never tighter than 10 years below Q1: researchers whose
-  // output clusters in a few recent years would otherwise lose a genuine early paper
-  // (e.g. Q1=2023, Q3=2025 gives a fence at 2020 and drops a real 2019 first publication).
-  if (years.length >= 5) {
-    const sorted = [...years].sort((a, b) => a - b);
-    const q1 = sorted[Math.floor(sorted.length * 0.25)];
-    const q3 = sorted[Math.floor(sorted.length * 0.75)];
-    const iqr = q3 - q1;
-    const lowerFence = q1 - Math.max(1.5 * iqr, 10);
-    years = years.filter(y => y >= lowerFence);
-  }
-
-  if (years.length === 0) return { firstYear: 0, lastYear: 0, years: 0 };
-  const firstYear = years.reduce((a, b) => a < b ? a : b);
-  const lastYear = years.reduce((a, b) => a > b ? a : b);
-  return { firstYear, lastYear, years: lastYear - firstYear + 1 };
-}
+// Career span is shared with the metrics so "spans N years" and
+// "publications per year" agree on the same first year.
+export { getCareerSpan };
 
 export function getTopVenues(publications: Author['publications'], limit: number): { name: string; count: number }[] {
   // Map from lowercased key → { displayName (most common casing), count }
@@ -106,13 +86,49 @@ export function getTopVenues(publications: Author['publications'], limit: number
     .map(v => ({ name: v.displayName, count: v.count }));
 }
 
-export function getProductivityPhase(publications: Author['publications']): string {
-  const currentYear = new Date().getFullYear();
-  const recentPubs = publications.filter(p => p.year >= currentYear - 3).length;
-  const olderPubs = publications.filter(p => p.year >= currentYear - 6 && p.year < currentYear - 3).length;
+/**
+ * The two three-year windows the productivity narrative compares: the last
+ * three COMPLETE years and the three before them. The current year is still
+ * accumulating, so it is left out of both (it used to be folded into a
+ * "recent" window of four calendar years that was then divided by three).
+ */
+export function productivityWindows(currentYear = new Date().getFullYear()): {
+  recent: { from: number; to: number };
+  older: { from: number; to: number };
+} {
+  return {
+    recent: { from: currentYear - 3, to: currentYear - 1 },
+    older: { from: currentYear - 6, to: currentYear - 4 },
+  };
+}
 
-  if (recentPubs === 0) return 'inactive';
-  if (olderPubs === 0) return recentPubs >= 10 ? 'accelerating' : 'emerging';
+/** How many years a record may be old and still be called "early-stage". */
+const EARLY_CAREER_YEARS = 6;
+
+export type ProductivityPhase = 'accelerating' | 'steady' | 'decelerating' | 'emerging' | 'resumed' | 'inactive';
+
+export function getProductivityPhase(
+  publications: Author['publications'],
+  currentYear = new Date().getFullYear()
+): ProductivityPhase {
+  const { recent, older } = productivityWindows(currentYear);
+  const inWindow = (w: { from: number; to: number }) =>
+    publications.filter(p => p.year >= w.from && p.year <= w.to).length;
+  const recentPubs = inWindow(recent);
+  const olderPubs = inWindow(older);
+  const currentYearPubs = publications.filter(p => p.year === currentYear).length;
+
+  if (recentPubs === 0 && currentYearPubs === 0) return 'inactive';
+
+  if (olderPubs === 0) {
+    if (recentPubs >= 10) return 'accelerating';
+    // "Early stages of their career" is only true when the record itself is
+    // young. A senior researcher returning from a gap would otherwise be
+    // called an early-career scholar.
+    const { firstYear } = getCareerSpan(publications, currentYear);
+    const recordAge = firstYear ? currentYear - firstYear : 0;
+    return recordAge <= EARLY_CAREER_YEARS ? 'emerging' : 'resumed';
+  }
   const ratio = recentPubs / Math.max(olderPubs, 1);
   if (ratio > 1.3) return 'accelerating';
   if (ratio > 0.7) return 'steady';
@@ -132,8 +148,13 @@ export function getMostCitedPaper(publications: Author['publications']): Author[
  *   "Professor of Computer Science, MIT"
  * We split on the first comma that likely separates position from institution.
  */
+/** Google Scholar's placeholder for a profile without an affiliation. */
+export function isUnknownAffiliation(raw: string | null | undefined): boolean {
+  return /^\s*(unknown(\s+affiliation)?|n\/?a|none)\s*$/i.test(raw ?? '');
+}
+
 export function parseAffiliation(raw: string): { position: string; institution: string } {
-  if (!raw) return { position: '', institution: '' };
+  if (!raw || isUnknownAffiliation(raw)) return { position: '', institution: '' };
 
   // Common academic title keywords that signal the start is a position, not an institution
   const titlePatterns = /^(professor|prof\.|assistant|associate|lecturer|instructor|postdoc|post-doc|phd|doctoral|research\s+(scientist|fellow|associate|assistant)|visiting|adjunct|emeritus|dean|chair|director|senior\s+lecturer|junior\s+professor)/i;
@@ -237,22 +258,31 @@ export function extractTitleThemes(publications: Author['publications'], authorN
   return selected;
 }
 
-/** Infer research methods/approaches from publication titles. */
+/** A method label needs this many distinct titles as evidence before it is stated. */
+const METHOD_MIN_TITLES = 2;
+
+/**
+ * Infer research methods/approaches from publication titles. A label is only
+ * reported when at least METHOD_MIN_TITLES titles support it; a single title
+ * ("A survey of the literature on…", "A thought experiment…") is not evidence
+ * that the researcher runs surveys or experiments.
+ */
 export function inferResearchMethods(publications: Author['publications']): string[] {
   // Only use academic paper titles — skip book-like titles, interviews, memoirs
   const academicTitles = publications
     .filter(p => !/\b(interview|memoir|autobiography|biography|lecture|speech|letter|obituary|tribute|foreword|preface|afterword)\b/i.test(p.title))
     .map(p => p.title.toLowerCase());
-  const titleCorpus = academicTitles.join(' ');
 
-  // Each pattern: [regex to test against joined titles, human-readable label]
+  // Each pattern: [regex tested against each title, human-readable label].
+  // "survey" and "experiment" are deliberately narrow: "a survey of the
+  // literature" and "thought experiment" are not empirical methods.
   const methodPatterns: [RegExp, string][] = [
     [/\bmeta[- ]?analy/, 'meta-analysis'],
     [/\brandomized|randomised|\brct\b/, 'randomized controlled trials'],
-    [/\bexperiment(?:al|s)?\b/, 'experimental methods'],
+    [/\b(?:laboratory|lab|field|online|natural|randomi[sz]ed|controlled|choice|conjoint|vignette|behavio(?:u)?ral|quasi)[- ]experiments?\b|\bexperimental (?:study|studies|evidence|investigation|design|research|test|approach|data)\b|\bexperiments\b/, 'experimental methods'],
     [/\blongitudinal\b/, 'longitudinal studies'],
     [/\bcross[- ]?sectional\b/, 'cross-sectional analysis'],
-    [/\bsurvey(?:s|ing)?\b/, 'survey research'],
+    [/\bsurvey (?:data|evidence|study|studies|research|results|respondents|experiment|findings)\b|\bsurvey of \d|\b(?:online|national|household|panel|consumer|employee|representative) surveys?\b|\bsurveys\b/, 'survey research'],
     [/\binterview(?:s|ing)?\b/, 'interview-based research'],
     [/\bethnograph/, 'ethnographic methods'],
     [/\bqualitative\b/, 'qualitative methods'],
@@ -285,9 +315,16 @@ export function inferResearchMethods(publications: Author['publications']): stri
     [/\bdifference[- ]?in[- ]?difference/, 'difference-in-differences'],
   ];
 
+  // "Thought experiments" are philosophy, not an empirical method.
+  const NOT_EVIDENCE: Partial<Record<string, RegExp>> = {
+    'experimental methods': /\bthought experiments?\b/,
+  };
+
   const detected: string[] = [];
   for (const [regex, label] of methodPatterns) {
-    if (regex.test(titleCorpus)) {
+    const exclude = NOT_EVIDENCE[label];
+    const supporting = academicTitles.filter(t => regex.test(t) && !(exclude && exclude.test(t))).length;
+    if (supporting >= METHOD_MIN_TITLES) {
       detected.push(label);
     }
   }

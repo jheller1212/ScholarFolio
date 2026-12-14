@@ -1,9 +1,9 @@
 import { supabase } from '../lib/supabase';
+import { PROFILE_CACHE_TTL_MS } from '../lib/constants';
 
-// Must match CACHE_DURATION in supabase/functions/scholar/index.ts. Rows written
-// before created_at was reset on refresh only tell us the fetch time via
-// expires_at minus this TTL.
-const CACHE_TTL_MS = 14 * 24 * 60 * 60 * 1000;
+// Rows written before created_at was reset on refresh only tell us the fetch
+// time via expires_at minus the cache TTL.
+const CACHE_TTL_MS = PROFILE_CACHE_TTL_MS;
 
 /** When the cache entry was last written, from its expiry and the TTL. */
 export function fetchedAtFromExpiry(expiresAt: string, now = new Date()): Date | null {

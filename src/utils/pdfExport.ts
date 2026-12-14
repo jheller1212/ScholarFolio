@@ -3,6 +3,9 @@ import type { Author, CoAuthorGeoData } from '../types/scholar';
 import { extractLastName } from './names';
 import { generateNarrativeParagraphs } from '../lib/narrative/paragraphs';
 import { generateFieldMetricsParagraphText, generateGeoParagraphText, generateCitationDistributionParagraphText, generateOpenAccessParagraphText } from '../lib/narrative/extraParagraphs';
+import { h5SinceYear } from '../services/metrics/citation/h-index';
+import { fetchProfileDataAsOf } from '../services/profile-freshness';
+import { toWinAnsi } from './pdfText';
 
 const PAGE_W = 210;
 const PAGE_H = 297;
@@ -13,9 +16,54 @@ const DARK = [30, 41, 59] as const; // #1e293b
 const GRAY = [100, 116, 139] as const; // #64748b
 const LIGHT_GRAY = [203, 213, 225] as const;
 
-export function exportProfilePdf(data: Author, scholarId?: string, geoData?: { mainAuthor: CoAuthorGeoData | null; coAuthors: CoAuthorGeoData[] } | null) {
+export interface PdfExportOptions {
+  /** When the profile's data was fetched; resolved from the cache row when omitted. */
+  dataAsOf?: Date | null;
+  /** Export time (injectable for tests). */
+  now?: Date;
+}
+
+/**
+ * When the data behind the profile was fetched — the same rule the on-page
+ * provenance line uses: a fresh fetch (cache miss) and an OpenAlex profile are
+ * as of now; a cached Scholar profile is as of the cache row's write time;
+ * unknown is null and the date is left out.
+ */
+async function resolveDataAsOf(data: Author, scholarId: string | undefined, now: Date): Promise<Date | null> {
+  const isOpenAlex = !!scholarId && scholarId.startsWith('openalex:');
+  if (isOpenAlex || data.cacheStatus === 'miss') return now;
+  if (!scholarId) return null;
+  try {
+    return await fetchProfileDataAsOf(scholarId);
+  } catch {
+    return null;
+  }
+}
+
+const formatDate = (d: Date) => d.toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' });
+
+export async function exportProfilePdf(
+  data: Author,
+  scholarId?: string,
+  geoData?: { mainAuthor: CoAuthorGeoData | null; coAuthors: CoAuthorGeoData[] } | null,
+  options: PdfExportOptions = {}
+): Promise<void> {
+  const now = options.now ?? new Date();
+  const dataAsOf = options.dataAsOf !== undefined ? options.dataAsOf : await resolveDataAsOf(data, scholarId, now);
+  const isOpenAlexProfile = !!scholarId && scholarId.startsWith('openalex:');
+  const sources = isOpenAlexProfile ? 'OpenAlex' : 'Google Scholar and OpenAlex';
+
   const doc = new jsPDF({ unit: 'mm', format: 'a4' });
   let y = M;
+
+  // The core fonts are WinAnsi-only; fold every user-supplied string and
+  // remember whether anything had to change so the PDF can say so.
+  let charactersReplaced = false;
+  const T = (s: string): string => {
+    const r = toWinAnsi(s ?? '');
+    if (r.replaced) charactersReplaced = true;
+    return r.text;
+  };
 
   // --- Helpers ---
   const setColor = (c: readonly [number, number, number]) => doc.setTextColor(c[0], c[1], c[2]);
@@ -111,14 +159,14 @@ export function exportProfilePdf(data: Author, scholarId?: string, geoData?: { m
   doc.setFontSize(24);
   doc.setFont('helvetica', 'bold');
   setColor(DARK);
-  doc.text(data.name, M, y);
+  doc.text(T(data.name), M, y);
   y += 8;
 
   // Affiliation
   doc.setFontSize(11);
   doc.setFont('helvetica', 'normal');
   setColor(GRAY);
-  doc.text(data.affiliation || '', M, y);
+  doc.text(T(data.affiliation || ''), M, y);
   y += 6;
 
   // Link to profile on ScholarFolio
@@ -167,7 +215,7 @@ export function exportProfilePdf(data: Author, scholarId?: string, geoData?: { m
     const topicNames = data.topics.map(t =>
       typeof t.name === 'object' ? (t.name as { title?: string }).title : t.name
     ).filter(Boolean);
-    const topicLine = topicNames.join('  ·  ');
+    const topicLine = T(topicNames.join('  ·  '));
     const topicLines = doc.splitTextToSize(topicLine, CW);
     doc.text(topicLines, M, y);
     y += topicLines.length * 3.5 + 4;
@@ -194,7 +242,7 @@ export function exportProfilePdf(data: Author, scholarId?: string, geoData?: { m
     setColor(DARK);
     for (const para of allNarrativeParagraphs) {
       ensureSpace(12);
-      const plainPara = para.replace(/\*\*(.*?)\*\*/g, '$1');
+      const plainPara = T(para.replace(/\*\*(.*?)\*\*/g, '$1'));
       const lines = doc.splitTextToSize(plainPara, CW);
       doc.text(lines, M, y);
       y += lines.length * 3.5 + 2;
@@ -213,13 +261,13 @@ export function exportProfilePdf(data: Author, scholarId?: string, geoData?: { m
   metricCard('h-index', String(m.hIndex));
   metricCard('g-index', String(m.gIndex));
   metricCard('i10-index', String(m.i10Index), `${m.i10Index} papers with 10+ cites`);
-  metricCard('h5-index', String(m.h5Index), 'Last 5 years');
+  metricCard('h5-index', String(m.h5Index), `Papers published since ${h5SinceYear(now.getFullYear())}`);
   metricCard('Publications', String(m.totalPublications));
   metricCard('Pubs Per Year', String(m.publicationsPerYear));
   metricCard('Citations/Paper', String(m.avgCitationsPerPaper));
   metricCard('Citations/Year', String(m.avgCitationsPerYear));
   metricCard('Citation Growth', `${m.citationGrowthRate > 0 ? '+' : ''}${m.citationGrowthRate}%`, '3-yr avg. growth rate');
-  metricCard('Citation Half-Life', `${m.citationHalfLife} yr${m.citationHalfLife !== 1 ? 's' : ''}`, 'Years to 50% of citations');
+  metricCard('Citation Half-Life', `${m.citationHalfLife} yr${m.citationHalfLife !== 1 ? 's' : ''}`, 'Recent complete yrs holding 50% of cites');
   metricCard('Citation Gini', String(m.citationGini), m.citationGini >= 0.7 ? 'Concentrated' : m.citationGini >= 0.4 ? 'Moderate' : 'Spread evenly');
   metricCard('Citations/Career Yr', String(m.ageNormalizedRate), 'Age-normalized rate');
 
@@ -238,7 +286,7 @@ export function exportProfilePdf(data: Author, scholarId?: string, geoData?: { m
   metricCard('Solo Author Rate', `${m.soloAuthorScore}%`);
   metricCard('Collaboration Rate', `${m.collaborationScore}%`);
   if (m.topCoAuthor) {
-    metricCard('Top Co-author', extractLastName(m.topCoAuthor), `${m.topCoAuthorPapers} papers`);
+    metricCard('Top Co-author', T(extractLastName(m.topCoAuthor)), `${m.topCoAuthorPapers} papers`);
   }
 
   // === PAGE 3: CITATION TRENDS ===
@@ -360,7 +408,7 @@ export function exportProfilePdf(data: Author, scholarId?: string, geoData?: { m
     // Title
     setColor(DARK);
     doc.setFont('helvetica', 'bold');
-    const titleLines = doc.splitTextToSize(pub.title, CW - 8);
+    const titleLines = doc.splitTextToSize(T(pub.title), CW - 8);
     doc.text(titleLines, M + 6, y);
     y += titleLines.length * 3.2;
 
@@ -368,26 +416,39 @@ export function exportProfilePdf(data: Author, scholarId?: string, geoData?: { m
     doc.setFont('helvetica', 'normal');
     setColor(GRAY);
     doc.setFontSize(7);
-    const authorsText = pub.authors.slice(0, 5).join(', ') + (pub.authors.length > 5 ? ', ...' : '');
+    const authorsText = T(pub.authors.slice(0, 5).join(', ') + (pub.authors.length > 5 ? ', ...' : ''));
     const authorLines = doc.splitTextToSize(authorsText, CW - 8);
     doc.text(authorLines, M + 6, y);
     y += authorLines.length * 3;
 
     // Venue, year, citations
     const venue = pub.venue ? pub.venue.replace(/,.*$/, '').trim() : '';
-    const meta = [venue, pub.year ? String(pub.year) : '', `${pub.citations} citation${pub.citations !== 1 ? 's' : ''}`].filter(Boolean).join('  ·  ');
+    const meta = T([venue, pub.year ? String(pub.year) : '', `${pub.citations} citation${pub.citations !== 1 ? 's' : ''}`].filter(Boolean).join('  ·  '));
     doc.text(meta, M + 6, y);
     y += 5;
 
     doc.setFontSize(8);
   }
 
+  // Say so when the font could not show everything as written.
+  if (charactersReplaced) {
+    ensureSpace(10);
+    y += 3;
+    doc.setFontSize(7);
+    doc.setFont('helvetica', 'italic');
+    setColor(GRAY);
+    const note = doc.splitTextToSize(
+      'Note: some characters outside the PDF font\'s character set (for example non-Latin scripts or letters with uncommon diacritics) were simplified or replaced with "?" in this export. The web profile shows them as written.',
+      CW
+    );
+    doc.text(note, M, y);
+    y += note.length * 3.2;
+    doc.setFont('helvetica', 'normal');
+  }
+
   // === FOOTER on every page ===
-  const now = new Date();
-  const timestamp = now.toLocaleDateString('en-US', {
-    year: 'numeric', month: 'long', day: 'numeric',
-    hour: '2-digit', minute: '2-digit',
-  });
+  const exportedOn = formatDate(now);
+  const asOfText = dataAsOf ? `; data as of ${formatDate(dataAsOf)}` : '';
   const totalPages = doc.getNumberOfPages();
   for (let i = 1; i <= totalPages; i++) {
     doc.setPage(i);
@@ -399,7 +460,7 @@ export function exportProfilePdf(data: Author, scholarId?: string, geoData?: { m
     doc.setFontSize(7);
     doc.setFont('helvetica', 'normal');
     doc.setTextColor(150, 150, 150);
-    const footerText = `Data sourced from Google Scholar on ${timestamp}.`;
+    const footerText = `Exported ${exportedOn}${asOfText}. Sources: ${sources}.`;
     doc.text(footerText, M, PAGE_H - 6);
 
     // Clickable ScholarFolio link
