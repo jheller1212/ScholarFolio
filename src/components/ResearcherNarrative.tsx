@@ -12,6 +12,7 @@ import { useCoAuthorLinkify } from '../hooks/useCoAuthorLinkify';
 import { NarrativeBody } from './NarrativeBody';
 import { NarrativeReportPanel } from './NarrativeReportPanel';
 import { NarrativeProvenance } from './NarrativeProvenance';
+import { OwnerBio } from './OwnerBio';
 import type { Author, CoAuthorGeoData } from '../types/scholar';
 import type { PIndexResult } from '../services/openalex/pindex';
 
@@ -23,9 +24,11 @@ interface ResearcherNarrativeProps {
   /** Scholar id (empty for OpenAlex fallback profiles); used for the data date. */
   scholarId: string;
   isOpenAlexProfile: boolean;
+  /** Bio from a VERIFIED claim; the caller passes nothing for unverified ones. */
+  ownerBio?: string | null;
 }
 
-export function ResearcherNarrative({ data, geoData, onSearch, pIndexResult, scholarId, isOpenAlexProfile }: ResearcherNarrativeProps) {
+export function ResearcherNarrative({ data, geoData, onSearch, pIndexResult, scholarId, isOpenAlexProfile, ownerBio }: ResearcherNarrativeProps) {
   const pn = useMemo(() => pronounsFor(data.pronouns), [data.pronouns]);
   const narrative = useMemo(() => generateNarrativeParagraphs(data, pIndexResult), [data, pIndexResult]);
   const oaParagraph = useMemo(() => generateOpenAccessParagraph(data), [data]);
@@ -45,6 +48,8 @@ export function ResearcherNarrative({ data, geoData, onSearch, pIndexResult, sch
         <FileText className="h-4 w-4 text-[#2d7d7d] mr-2" />
         Research Profile
       </h2>
+
+      <OwnerBio bio={ownerBio} />
 
       <NarrativeBody narrative={narrative} extras={extras} linkifyText={linkifyText} />
 

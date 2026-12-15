@@ -2,6 +2,7 @@ import { useState, useEffect, useRef } from 'react';
 import { X, Loader2 } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import { logCaughtError } from '../lib/errorLogger';
+import { REPORT_MESSAGE_MAX_LENGTH } from '../lib/constants';
 
 interface FeedbackModalProps {
   mode: 'prompt' | 'button';
@@ -128,7 +129,7 @@ export function FeedbackModal({ mode, onClose, onSuccess, profileViewed }: Feedb
               placeholder="A bug, a wrong number, a missing feature, anything."
               rows={3}
               className="w-full px-3 py-2.5 text-sm text-gray-900 dark:text-gray-100 rounded-lg border border-gray-300 dark:border-slate-600 bg-white dark:bg-slate-700 focus:border-[#2d7d7d] focus:ring-1 focus:ring-[#2d7d7d] outline-none transition-colors resize-none"
-              maxLength={1000}
+              maxLength={REPORT_MESSAGE_MAX_LENGTH}
             />
           </div>
 

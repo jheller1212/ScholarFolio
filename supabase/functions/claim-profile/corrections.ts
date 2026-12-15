@@ -1,4 +1,5 @@
 import type { SupabaseClient } from "npm:@supabase/supabase-js@2.39.3";
+import { sanitizeBio } from "./bio.ts";
 
 /**
  * Owner self-service corrections. Only a user holding a verified (ORCID) claim
@@ -118,4 +119,29 @@ export async function handleOwnerCorrection(
     author_id: authorId, field: f, value: v.value, verified_via: "orcid", created_by: userId, active: true,
   });
   return error ? { status: 400, body: { error: error.message } } : { status: 200, body: { ok: true } };
+}
+
+/**
+ * Replace (or clear) the bio on the owner's verified claim. The bio lives on
+ * claimed_profiles rather than profile_overrides: it is the owner's own text,
+ * not a correction to sourced data. Written with the service role, so the
+ * claim is re-checked here and the update is scoped to this user's row.
+ */
+export async function updateOwnerBio(
+  supabase: SupabaseClient,
+  userId: string,
+  authorId: string,
+  rawBio: unknown,
+): Promise<Result> {
+  const v = sanitizeBio(rawBio);
+  if ("error" in v) return { status: 400, body: { error: v.error } };
+  const { data, error } = await supabase.from("claimed_profiles")
+    .update({ bio: v.value })
+    .eq("user_id", userId).eq("author_id", authorId).eq("verified", true)
+    .select("id");
+  if (error) return { status: 400, body: { error: error.message } };
+  if (!data || data.length === 0) {
+    return { status: 403, body: { error: "You can only edit the bio of a profile you have verified as yours." } };
+  }
+  return { status: 200, body: { ok: true, bio: v.value } };
 }

@@ -4,6 +4,7 @@ import { logCaughtError } from '../lib/errorLogger';
 import { useAuth } from '../contexts/AuthContext';
 import { deliverableEmail } from '../lib/accountEmail';
 import { submitProfileReport } from '../services/reports';
+import { REPORT_MESSAGE_MAX_LENGTH } from '../lib/constants';
 import { ReportThanks } from './report/ReportThanks';
 
 interface NarrativeReportPanelProps {
@@ -68,7 +69,7 @@ export function NarrativeReportPanel({ authorName, onClose }: NarrativeReportPan
             rows={3}
             aria-label="Describe the error"
             className="w-full px-3 py-2 text-sm rounded-lg border border-gray-200 dark:border-slate-600 bg-white dark:bg-slate-700 text-gray-900 dark:text-gray-100 focus:border-[#2d7d7d] focus:ring-1 focus:ring-[#2d7d7d] outline-none resize-none mb-2"
-            maxLength={1000}
+            maxLength={REPORT_MESSAGE_MAX_LENGTH}
           />
           <label htmlFor="report-email" className="block text-[11px] font-medium text-gray-600 dark:text-gray-300 mb-1">
             Your email <span className="font-normal text-gray-500 dark:text-gray-400">(optional, so we can tell you when it's fixed)</span>

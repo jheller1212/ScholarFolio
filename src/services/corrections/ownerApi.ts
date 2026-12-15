@@ -29,6 +29,16 @@ export async function submitOwnerCorrection(
   await callClaimProfile({ action: revert ? 'uncorrect' : 'correct', authorId, field, value }, 'Could not save your correction.');
 }
 
+/**
+ * Replace the owner's bio on their verified claim; an empty string removes it.
+ * claim-profile re-checks the claim, strips control characters and enforces
+ * the length limit. Returns the bio as stored.
+ */
+export async function submitOwnerBio(authorId: string, bio: string): Promise<string | null> {
+  const body = await callClaimProfile({ action: 'set-bio', authorId, bio }, 'Could not save your bio.');
+  return typeof body.bio === 'string' ? body.bio : null;
+}
+
 export interface MergeOutcome {
   merged: boolean;
   pending?: boolean;
