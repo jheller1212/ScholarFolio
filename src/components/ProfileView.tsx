@@ -38,6 +38,7 @@ import { FeedbackModal } from './FeedbackModal';
 import { FeedbackPromptBanner } from './FeedbackPromptBanner';
 import { trackProfileView } from '../services/profile-views';
 import { useProfileViewEvent } from '../hooks/useProfileViewEvent';
+import { warmYearCardPreview } from '../lib/yearInReview/links';
 import { availableReviewYears, computeYearInReview } from '../lib/yearInReview/compute';
 import { clearReviewAutoplay, peekReviewAutoplay, reviewYearFromSearch, setHideParam, setReviewParam } from '../lib/yearInReview/autoplay';
 import { parseHidden, serializeHidden, type StorySlideId } from '../lib/yearInReview/slides';
@@ -163,6 +164,13 @@ export function ProfileView({
     fetchProfileDataAsOf(scholarId).then(d => { if (!cancelled) setDataAsOf(d ?? new Date()); });
     return () => { cancelled = true; };
   }, [anyReviewOpen, data?.cacheStatus, isOpenAlexProfile, scholarId]);
+
+  // Render the link-preview card on the server now, so LinkedIn or Bluesky
+  // find it cached when the visitor shares (the first render takes seconds).
+  useEffect(() => {
+    if (!anyReviewOpen || !dataAsOf || !scholarId) return;
+    warmYearCardPreview(scholarId, storyYear ?? new Date().getFullYear(), dataAsOf);
+  }, [anyReviewOpen, dataAsOf, scholarId, storyYear]);
 
   // Check if this profile has been claimed
   useEffect(() => {

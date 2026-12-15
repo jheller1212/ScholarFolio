@@ -21,3 +21,12 @@ describe('yearInReviewLink', () => {
     expect(new URL(yearInReviewLink('https://scholarfolio.org/ada', 2026, 'x', 'dark')).searchParams.has('theme')).toBe(false);
   });
 });
+
+describe('yearCardPreviewUrl', () => {
+  it('matches the URL the og-meta edge function emits', async () => {
+    const { yearCardPreviewUrl } = await import('../links');
+    const asOf = new Date('2026-12-09T10:00:00Z');
+    expect(yearCardPreviewUrl('NOSPtp8AAAAJ', 2026, asOf)).toBe('/og/yir/2026/NOSPtp8AAAAJ.png?v=2026-12-09');
+    expect(yearCardPreviewUrl('NOSPtp8AAAAJ', 2026, asOf, 'light')).toBe('/og/yir/2026/NOSPtp8AAAAJ.png?v=2026-12-09&theme=light');
+  });
+});
