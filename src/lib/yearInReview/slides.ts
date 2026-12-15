@@ -108,9 +108,17 @@ function capWith(slides: StorySlide[], max: number, order: StorySlideId[]): Stor
   return out.length > max ? [...out.slice(0, max - 1), out[out.length - 1]] : out;
 }
 
-/** Trim a slide list to MAX_STORY_SLIDES, dropping the weakest slides first. */
+/**
+ * Trim a slide list to MAX_STORY_SLIDES regular slides, dropping the weakest
+ * first. The OpenAlex slides come on top of that cap, in their place, so they
+ * never push out a regular slide and the regular story (and therefore the
+ * video) is exactly what it would be without them.
+ */
 export function capStorySlides(slides: StorySlide[]): StorySlide[] {
-  return capWith(slides, MAX_STORY_SLIDES, DROP_ORDER);
+  const base = slides.filter(s => !OPENALEX_SLIDES.includes(s.id));
+  if (base.length <= MAX_STORY_SLIDES) return slides;
+  const keep = new Set<StorySlide>(capWith(base, MAX_STORY_SLIDES, DROP_ORDER));
+  return slides.filter(s => keep.has(s) || OPENALEX_SLIDES.includes(s.id));
 }
 
 /**

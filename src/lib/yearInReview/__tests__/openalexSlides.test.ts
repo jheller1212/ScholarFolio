@@ -106,11 +106,12 @@ describe('OpenAlex slides: inclusion', () => {
 });
 
 describe('OpenAlex slides: the cap never pushes out a regular slide', () => {
-  it('extras go first when the story is over its cap', () => {
-    const full = review();
-    expect(buildStorySlides(full, [], FULL)).toEqual(buildStorySlides(full));
-    const milestone = review({ firsts: ['first-paper'] });
-    expect(buildStorySlides(milestone, [], FULL)).toEqual(buildStorySlides(milestone));
+  it('extras come on top of the regular cap, even in a full story', () => {
+    for (const r of [review(), review({ firsts: ['first-paper'] })]) {
+      const withExtras = buildStorySlides(r, [], FULL);
+      expect(withoutExtras(withExtras)).toEqual(buildStorySlides(r));
+      for (const id of OPENALEX_SLIDES) expect(idsOf(withExtras)).toContain(id);
+    }
   });
 
   it('with or without extras, the regular slides shown are the same for any hidden set', () => {
@@ -120,20 +121,17 @@ describe('OpenAlex slides: the cap never pushes out a regular slide', () => {
         const without = buildStorySlides(r, hidden);
         const withExtras = buildStorySlides(r, hidden, FULL);
         expect(withoutExtras(withExtras)).toEqual(without);
-        expect(withExtras.length).toBeLessThanOrEqual(MAX_STORY_SLIDES);
+        expect(withExtras.length).toBeLessThanOrEqual(MAX_STORY_SLIDES + OPENALEX_SLIDES.length);
         expect(withExtras[withExtras.length - 1].id).toBe('summary');
       }
     }
   });
 
-  it('extras fill free room in shorter stories', () => {
+  it('extras show in short and full stories alike', () => {
     const list = idsOf(buildStorySlides(short(), [], FULL));
     for (const id of OPENALEX_SLIDES) expect(list).toContain(id);
-    // Hiding regular slides in a full story makes room; fans are the last extra to go.
-    const room = idsOf(buildStorySlides(review(), ['citations', 'network', 'cards', 'venues', 'trophies'], FULL));
-    expect(room).toContain('fans');
-    expect(room).not.toContain('topics');
-    expect(room).not.toContain('references');
+    const full = idsOf(buildStorySlides(review(), [], FULL));
+    for (const id of OPENALEX_SLIDES) expect(full).toContain(id);
   });
 });
 

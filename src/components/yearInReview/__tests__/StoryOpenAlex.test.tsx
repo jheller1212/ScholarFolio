@@ -76,8 +76,12 @@ describe('story with OpenAlex extras', () => {
     expect(fetchYearExtras).not.toHaveBeenCalled();
   });
 
-  it('a full story keeps every regular slide: the extras do not fit and are left out', () => {
-    expect(walkWith(full, EXTRAS)).toEqual(walkWith(full));
+  it('a full story keeps every regular slide and adds the extras on top', () => {
+    // Slide colours follow position, so compare which slides play, not markup.
+    const regular = walkWith(full).map(s => s.id);
+    const withExtras = walkWith(full, EXTRAS);
+    expect(withExtras.map(s => s.id).filter(id => !['fans', 'references', 'topics'].includes(id))).toEqual(regular);
+    expect(withExtras.map(s => s.id)).toEqual(expect.arrayContaining(['fans', 'references', 'topics']));
   });
 
   it('shows the three slides, each with the OpenAlex source note, when they fit', () => {
