@@ -66,11 +66,25 @@ describe('classifyRoute', () => {
 });
 
 describe('buildPageHead', () => {
+  const NOT_DECEMBER = new Date('2026-11-20T12:00:00Z');
+  const DECEMBER = new Date('2026-12-15T12:00:00Z');
+
+  it('previews the year in review on the homepage in December only', () => {
+    const dec = buildPageHead('home', DECEMBER)!;
+    expect(dec.tags).toContain('og-yir-2026.png');
+    expect(dec.tags).toContain('Your 2026 in research');
+    expect(dec.title).toBe(PAGE_HEADS.home.title);
+    expect(dec.tags).toContain(`<meta name="description" content="${PAGE_HEADS.home.description}" />`);
+    expect(buildPageHead('about', DECEMBER)!.tags).toContain('og-default.png');
+    expect(buildPageHead('home', new Date('2027-01-01T00:00:00Z'))!.tags).toContain('og-default.png');
+    expect(buildPageHead('home', NOT_DECEMBER)!.tags).not.toContain('og-yir');
+  });
+
   it('gives each content page its own title, description and canonical', () => {
     const titles = new Set<string>();
     const descriptions = new Set<string>();
     for (const page of ['home', 'about', 'institutions', 'trending', 'changelog', 'privacy', 'terms']) {
-      const head = buildPageHead(page);
+      const head = buildPageHead(page, NOT_DECEMBER);
       expect(head).not.toBeNull();
       expect(head!.title).toContain('ScholarFolio');
       expect(head!.title).not.toContain('Scholar Folio');
