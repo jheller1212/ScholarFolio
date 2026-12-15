@@ -181,14 +181,14 @@ export function StorySummary(props: StorySummaryProps) {
   );
 
   return (
-    <div className="absolute inset-0 overflow-y-auto px-[6cqw] pb-8 pt-[max(72px,24cqw)]">
+    <div className="absolute inset-0 overflow-y-auto overscroll-contain px-[6cqw] pb-[max(2rem,env(safe-area-inset-bottom))] pt-[max(72px,24cqw)]">
       <h2 className="story-in text-[8cqw] font-bold leading-tight tracking-[-0.02em]">{SUMMARY_COPY.title(review.year)}</h2>
       <img
         src={cardSrc}
         width={1080}
         height={1920}
         alt={`${review.name}'s ${review.year} in review card`}
-        className="story-pop mx-auto mt-3 block w-[40cqw] max-w-[200px] rounded-xl shadow-2xl ring-1 ring-black/10"
+        className="story-pop mx-auto mt-3 block h-auto w-[40cqw] max-w-[200px] max-h-[30vh] object-contain rounded-xl shadow-2xl ring-1 ring-black/10"
       />
       <a href={linkFor('generic')} className="mx-auto mt-2 block w-fit max-w-full truncate rounded-full bg-[var(--s-bg1)] px-3 py-1 text-center text-sm font-semibold text-[color:var(--s-accent)] underline-offset-2 hover:underline">
         {urlLabel}
