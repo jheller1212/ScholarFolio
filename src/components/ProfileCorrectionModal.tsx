@@ -17,7 +17,7 @@ type Tab = 'details' | 'papers' | 'records';
 
 /**
  * Self-service corrections for an ORCID-verified profile owner: descriptive
- * details (title, affiliation, name, pronouns), hiding papers that aren't
+ * details (title, affiliation, name, pronouns, bio), hiding papers that aren't
  * theirs, and merging a split OpenAlex record. Everything goes through the claim-profile function, which re-checks
  * the verified claim and validates each value server-side. Metrics are never
  * editable.
@@ -57,7 +57,7 @@ export function ProfileCorrectionModal({ onClose, authorId, current, publication
         </div>
 
         <div className="flex px-6 border-b border-gray-100 dark:border-slate-700" role="tablist">
-          <button role="tab" aria-selected={tab === 'details'} className={tabClass('details')} onClick={() => setTab('details')}>Details &amp; pronouns</button>
+          <button role="tab" aria-selected={tab === 'details'} className={tabClass('details')} onClick={() => setTab('details')}>Details &amp; bio</button>
           <button role="tab" aria-selected={tab === 'papers'} className={tabClass('papers')} onClick={() => setTab('papers')}>Papers that aren&rsquo;t mine</button>
           <button role="tab" aria-selected={tab === 'records'} className={tabClass('records')} onClick={() => setTab('records')}>Other records</button>
         </div>

@@ -17,3 +17,6 @@ alter table public.claimed_profiles
 -- client can no longer insert unverified claims directly:
 --   drop policy "Users can claim profiles" on public.claimed_profiles;
 --   drop policy "Users can update own claims" on public.claimed_profiles;  -- if edits also move server-side
+
+-- Applied by migrations/20261215_claimed_profiles_bio.sql: both policies above
+-- are dropped and bio is limited to 1000 characters (claim-profile "set-bio").

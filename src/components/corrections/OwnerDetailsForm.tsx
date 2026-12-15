@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { AlertCircle, Loader2 } from 'lucide-react';
-import { submitOwnerCorrection, type OwnerField } from '../../services/corrections/ownerApi';
+import { OWNER_BIO_MAX_LENGTH } from '../../lib/constants';
+import { submitOwnerBio, submitOwnerCorrection, type OwnerField } from '../../services/corrections/ownerApi';
 import { toPronounChoice, type PronounChoice } from '../../utils/pronouns';
 
 export interface OwnerDetails {
@@ -8,6 +9,8 @@ export interface OwnerDetails {
   affiliation: string;
   title?: string;
   pronouns?: string;
+  /** The owner's own bio from their verified claim. */
+  bio?: string | null;
 }
 
 interface OwnerDetailsFormProps {
@@ -26,13 +29,16 @@ const inputClass =
   'w-full px-3 py-2.5 text-sm text-gray-900 dark:text-gray-100 bg-white dark:bg-slate-800 rounded-lg border border-gray-300 dark:border-slate-600 focus:border-[#2d7d7d] focus:ring-1 focus:ring-[#2d7d7d] outline-none transition-colors';
 const labelClass = 'block text-sm font-medium text-gray-700 dark:text-gray-200 mb-1';
 
-/** Title, affiliation, display name and pronouns. Only changed fields are sent. */
+/** Title, affiliation, display name, pronouns and bio. Only changed fields are sent. */
 export function OwnerDetailsForm({ authorId, current, onSaved }: OwnerDetailsFormProps) {
   const currentPronoun = toPronounChoice(current.pronouns ?? '') ?? 'they';
   const [title, setTitle] = useState('');
   const [affiliation, setAffiliation] = useState('');
   const [displayName, setDisplayName] = useState('');
   const [pronoun, setPronoun] = useState<PronounChoice>(currentPronoun);
+  const currentBio = current.bio ?? '';
+  // Prefilled, unlike the one-line fields: a bio is edited, not retyped.
+  const [bio, setBio] = useState(currentBio);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -42,12 +48,14 @@ export function OwnerDetailsForm({ authorId, current, onSaved }: OwnerDetailsFor
     if (affiliation.trim()) edits.push({ field: 'affiliation', value: affiliation.trim() });
     if (displayName.trim()) edits.push({ field: 'display_name', value: displayName.trim() });
     if (pronoun !== currentPronoun) edits.push({ field: 'pronouns', value: pronoun });
-    if (edits.length === 0) { setError('Change at least one field.'); return; }
+    const bioChanged = bio.trim() !== currentBio.trim();
+    if (edits.length === 0 && !bioChanged) { setError('Change at least one field.'); return; }
 
     setSaving(true);
     setError(null);
     try {
       for (const e of edits) await submitOwnerCorrection(authorId, e.field, e.value);
+      if (bioChanged) await submitOwnerBio(authorId, bio);
       onSaved();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not reach the server. Please try again.');
@@ -80,6 +88,15 @@ export function OwnerDetailsForm({ authorId, current, onSaved }: OwnerDetailsFor
           {PRONOUN_OPTIONS.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
         </select>
         <p className="text-[11px] text-gray-400 mt-1">We never guess pronouns from a name; everyone gets they/them until they tell us otherwise.</p>
+      </div>
+      <div>
+        <label htmlFor="corr-bio" className={labelClass}>Bio <span className="font-normal text-gray-400">(shown as &ldquo;In their own words&rdquo;)</span></label>
+        <textarea id="corr-bio" value={bio} onChange={e => setBio(e.target.value)} maxLength={OWNER_BIO_MAX_LENGTH} rows={5}
+          placeholder="A few sentences about your research, in your own words." className={`${inputClass} resize-y`} />
+        <p className="text-[11px] text-gray-400 mt-1 flex justify-between gap-2">
+          <span>Plain text; line breaks are kept. Leave empty to remove it.</span>
+          <span aria-live="polite">{bio.length}/{OWNER_BIO_MAX_LENGTH}</span>
+        </p>
       </div>
 
       {error && (

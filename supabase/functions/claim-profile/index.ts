@@ -1,5 +1,6 @@
 import { createClient } from "npm:@supabase/supabase-js@2.39.3";
-import { handleOwnerCorrection } from "./corrections.ts";
+import { sanitizeBio } from "./bio.ts";
+import { handleOwnerCorrection, updateOwnerBio } from "./corrections.ts";
 import { approveMerge, proposeMerge } from "./merge.ts";
 
 /**
@@ -176,7 +177,7 @@ Deno.serve(async (req) => {
     // is checked against the server-side cached profile only.
     const { action, authorId, slug, displayName, bio, field, value } = body as {
       action?: string; authorId?: string; slug?: string;
-      displayName?: string; bio?: string; field?: string; value?: string;
+      displayName?: string; bio?: unknown; field?: string; value?: string;
     };
 
     // --- Admin: approve a pending "this record is also me" request ---------
@@ -205,6 +206,12 @@ Deno.serve(async (req) => {
     // --- Owner self-service correction (requires an existing verified claim) ---
     if (action === "correct" || action === "uncorrect") {
       const r = await handleOwnerCorrection(supabase, user.id, authorId, action, field, value);
+      return json(r.body, r.status);
+    }
+
+    // --- Owner edits their own bio (requires an existing verified claim) ------
+    if (action === "set-bio") {
+      const r = await updateOwnerBio(supabase, user.id, authorId, bio);
       return json(r.body, r.status);
     }
 
@@ -255,7 +262,9 @@ Deno.serve(async (req) => {
         row.slug = slug;
       }
       if (displayName) row.display_name = displayName;
-      if (bio) row.bio = bio;
+      const cleanBio = sanitizeBio(bio);
+      if ("error" in cleanBio) return json({ error: cleanBio.error }, 400);
+      if (cleanBio.value) row.bio = cleanBio.value;
       const { error: upErr } = await supabase.from("claimed_profiles").upsert(row, { onConflict: "user_id" });
       if (upErr) return json({ error: upErr.message }, 400);
       return json({ verified: true, claimed: true });

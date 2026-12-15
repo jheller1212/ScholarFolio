@@ -33,3 +33,11 @@ export const SUPPORT_PACKS: readonly SupportPack[] = [
   { id: 'starter', priceEur: 5, extraLookups: 25 },
   { id: 'pro', priceEur: 10, extraLookups: 75 },
 ];
+
+/** Longest bio a verified owner can write (must match BIO_MAX_LENGTH in
+ *  supabase/functions/claim-profile/bio.ts, which enforces it). */
+export const OWNER_BIO_MAX_LENGTH = 1000;
+
+/** Longest profile report or feedback comment (must match report-profile and
+ *  submit-feedback, which reject anything longer). */
+export const REPORT_MESSAGE_MAX_LENGTH = 2000;

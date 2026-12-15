@@ -118,6 +118,7 @@ export function ProfileView({
   const [claimedSlug, setClaimedSlug] = useState<string | null>(null);
   const [claimedByCurrentUser, setClaimedByCurrentUser] = useState(false);
   const [claimedVerified, setClaimedVerified] = useState(false);
+  const [claimedBio, setClaimedBio] = useState<string | null>(null);
   const [claimCheckedFor, setClaimCheckedFor] = useState<string | null>(null);
   const [showCorrectModal, setShowCorrectModal] = useState(false);
   const [prefetchedGeo, setPrefetchedGeo] = useState<{ mainAuthor: CoAuthorGeoData | null; coAuthors: CoAuthorGeoData[] } | null>(null);
@@ -182,17 +183,19 @@ export function ProfileView({
     const checkClaim = async () => {
       const { data: claim } = await supabase
         .from('claimed_profiles')
-        .select('slug, user_id, verified')
+        .select('slug, user_id, verified, bio')
         .eq('author_id', claimAuthorId)
         .maybeSingle();
       if (claim) {
         setClaimedSlug(claim.slug);
         setClaimedByCurrentUser(user?.id === claim.user_id);
         setClaimedVerified(!!claim.verified);
+        setClaimedBio(claim.verified && typeof claim.bio === 'string' ? claim.bio : null);
       } else {
         setClaimedSlug(null);
         setClaimedByCurrentUser(false);
         setClaimedVerified(false);
+        setClaimedBio(null);
       }
       setClaimCheckedFor(claimAuthorId);
     };
@@ -416,7 +419,7 @@ export function ProfileView({
 
           {/* Researcher Narrative */}
           <div className="mt-5 pt-5 border-t border-gray-100 dark:border-slate-700">
-            <ResearcherNarrative data={data} geoData={prefetchedGeo} onSearch={onSearch} pIndexResult={pIndexResult} scholarId={scholarId} isOpenAlexProfile={isOpenAlexProfile} />
+            <ResearcherNarrative data={data} geoData={prefetchedGeo} onSearch={onSearch} pIndexResult={pIndexResult} scholarId={scholarId} isOpenAlexProfile={isOpenAlexProfile} ownerBio={claimedVerified ? claimedBio : null} />
           </div>
         </div>
 
@@ -584,7 +587,7 @@ export function ProfileView({
         <ProfileCorrectionModal
           onClose={() => setShowCorrectModal(false)}
           authorId={claimAuthorId}
-          current={{ name: data.name, affiliation: data.affiliation, title: data.title, pronouns: data.pronouns }}
+          current={{ name: data.name, affiliation: data.affiliation, title: data.title, pronouns: data.pronouns, bio: claimedBio }}
           publicationTitles={data.publications.map(p => p.title)}
         />
       )}

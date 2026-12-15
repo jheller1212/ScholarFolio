@@ -8,6 +8,7 @@ import { OrcidIcon } from './OrcidIcon';
 import { ClaimSuccess } from './ClaimSuccess';
 import { logError } from '../lib/errorLogger';
 import { trackEvent } from '../lib/analytics';
+import { OWNER_BIO_MAX_LENGTH } from '../lib/constants';
 
 interface ClaimProfileModalProps {
   onClose: () => void;
@@ -344,8 +345,8 @@ export function ClaimProfileModal({ onClose, authorId, authorName, onClaimed, on
               onChange={e => setBio(e.target.value)}
               placeholder="A short bio about your research..."
               rows={3}
-              className="w-full px-3 py-2.5 text-sm text-gray-900 rounded-lg border border-gray-300 focus:border-[#2d7d7d] focus:ring-1 focus:ring-[#2d7d7d] outline-none transition-colors resize-none"
-              maxLength={500}
+              className="w-full px-3 py-2.5 text-sm text-gray-900 rounded-lg border border-gray-300 focus:border-[#2d7d7d] focus:ring-1 focus:ring-[#2d7d7d] outline-none transition-colors resize-y"
+              maxLength={OWNER_BIO_MAX_LENGTH}
             />
           </div>
 
