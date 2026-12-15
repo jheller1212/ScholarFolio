@@ -165,6 +165,7 @@ export class OpenAlexService {
         preprintCount,
         repositoryCounts,
         matchedWorks,
+        openAlexAuthorId: shortId,
         openAlexCitations,
       };
     } catch (error) {

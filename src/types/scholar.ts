@@ -89,6 +89,8 @@ export interface OpenAccessStats {
   repositoryCounts?: Record<string, number>;
   /** Works on the OpenAlex record that matched the profile's publication list */
   matchedWorks?: number;
+  /** Short id (A…) of the OpenAlex author record these stats came from. */
+  openAlexAuthorId?: string;
   /** Sum of OpenAlex cited_by_count over those matched works */
   openAlexCitations?: number;
 }
