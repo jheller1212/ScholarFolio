@@ -82,6 +82,14 @@ describe('first-time co-authors', () => {
     expect(r.newCoAuthors).not.toContain('D Mahr');
   });
 
+  it('treats a distinctive surname seen before as the same collaborator, but not a common one', () => {
+    const b = computeYearInReview(heller([
+      pub({ year: YEAR - 1, authors: ['J Heller', 'EC Brüggen', 'X Wang', 'P Smith'], venue: 'Journal of Service Research 28 (4), 614-633, ' + (YEAR - 1) }),
+      pub({ year: YEAR, authors: ['SG Bos', 'L Brüggen', 'Y Wang', 'Q Smith', 'J Heller'], venue: 'Journal of Marketing 90 (1), 1-20, ' + YEAR }),
+    ]), YEAR);
+    expect(b.newCoAuthors.sort()).toEqual(['Q Smith', 'SG Bos', 'Y Wang']);
+  });
+
   it('lists every co-author this year once, owner excluded, with shared paper counts', () => {
     expect(r.coAuthorsThisYear).toBe(7);
     expect(r.coAuthors.map(c => c.name)).not.toContain('J Heller');

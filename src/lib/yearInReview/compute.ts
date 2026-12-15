@@ -107,6 +107,44 @@ class PersonIndex {
   }
 }
 
+/**
+ * Surnames shared by too many researchers for a surname match to mean "the
+ * same person". Everything shorter than five letters is treated the same way.
+ */
+const COMMON_SURNAMES = new Set([
+  'zhang', 'huang', 'zhao', 'zhou', 'smith', 'brown', 'jones', 'kumar', 'singh',
+  'nguyen', 'garcia', 'martin', 'muller', 'mueller', 'schmidt', 'schneider',
+  'fischer', 'weber', 'meyer', 'wagner', 'becker', 'hoffmann', 'johnson',
+  'williams', 'miller', 'davis', 'wilson', 'taylor', 'thomas', 'moore',
+  'anderson', 'jackson', 'white', 'harris', 'clark', 'lewis', 'robinson',
+  'walker', 'young', 'allen', 'wright', 'scott', 'green', 'baker', 'adams',
+  'nelson', 'hill', 'campbell', 'mitchell', 'roberts', 'carter', 'phillips',
+  'evans', 'turner', 'torres', 'parker', 'collins', 'edwards', 'stewart',
+  'morris', 'murphy', 'rodriguez', 'martinez', 'hernandez', 'lopez',
+  'gonzalez', 'perez', 'sanchez', 'ramirez', 'rossi', 'russo', 'ferrari',
+  'esposito', 'bianchi', 'romano', 'colombo', 'ricci', 'jansen', 'janssen',
+  'dejong', 'devries', 'peeters', 'visser', 'bakker', 'smit', 'meijer',
+  'mulder', 'bos', 'yamamoto', 'tanaka', 'watanabe', 'suzuki', 'takahashi',
+  'sato', 'nakamura', 'kobayashi', 'ahmed', 'ahmad', 'khan', 'hassan',
+  'ali', 'sharma', 'gupta', 'patel', 'shah', 'silva', 'santos', 'oliveira',
+  'pereira', 'ferreira', 'costa', 'rodrigues', 'almeida', 'kowalski',
+  'nowak', 'ivanov', 'petrov', 'yilmaz', 'kaya', 'demir',
+]);
+
+/**
+ * Whether a co-author on this year's paper has, in all likelihood, appeared on
+ * an earlier paper under a different first-name form. Within one researcher's
+ * own publication list a distinctive surname is almost always the same
+ * collaborator: "L Brüggen" (Lisa) and "EC Brüggen" (Elisabeth C.) are one
+ * person, but no initials rule can see that. Common surnames stay strict, so
+ * two different Wangs or Smiths are not merged.
+ */
+function distinctiveSurnameSeen(earlier: Set<string>, name: string): boolean {
+  const key = surnameKey(name).replace(/[\s-]/g, '');
+  if (key.length < 5 || COMMON_SURNAMES.has(key)) return false;
+  return earlier.has(key);
+}
+
 /** A personal first: first-ever paper, first citations, first solo paper. */
 export type Milestone = 'first-paper' | 'first-solo' | 'first-citations';
 
@@ -150,7 +188,13 @@ export function computeYearInReview(author: Author, year: number = CURRENT_YEAR(
   // 2025 preprint or working paper of this year's paper does not make its
   // co-authors "old" co-authors.
   const earlier = new PersonIndex();
-  for (const p of before.filter(isFormallyPublished)) for (const n of coAuthorsOf(p.authors, owner)) earlier.add(n);
+  const earlierSurnames = new Set<string>();
+  for (const p of before.filter(isFormallyPublished)) {
+    for (const n of coAuthorsOf(p.authors, owner)) {
+      earlier.add(n);
+      earlierSurnames.add(surnameKey(n).replace(/[\s-]/g, ''));
+    }
+  }
 
   const people = new PersonIndex();
   const papersPer: number[] = [];
@@ -168,7 +212,7 @@ export function computeYearInReview(author: Author, year: number = CURRENT_YEAR(
   const unsorted: CoAuthorThisYear[] = people.names.map((name, i) => ({
     name,
     papers: papersPer[i] ?? 0,
-    firstTime: earlier.find(name) < 0,
+    firstTime: earlier.find(name) < 0 && !distinctiveSurnameSeen(earlierSurnames, name),
   }));
   const order = unsorted
     .map((c, i) => ({ c, i }))
