@@ -79,12 +79,14 @@ export function academicAgeOf(firstPublicationYear: number | null, year: number)
   return year - firstPublicationYear;
 }
 
-/** Earliest still-cited paper at least EVERGREEN_MIN_AGE years before `year`. */
+/** The most cited paper at least EVERGREEN_MIN_AGE years before `year`
+ *  (the older one on a tie): the classic that keeps being cited, not merely
+ *  the oldest paper that ever picked up a citation. */
 export function findEvergreenPaper(pubs: Publication[], year: number): Publication | null {
   let best: Publication | null = null;
   for (const p of pubs) {
     if (!(p.year > 1900) || p.year > year - EVERGREEN_MIN_AGE || !(p.citations > 0) || !p.title.trim()) continue;
-    if (!best || p.year < best.year || (p.year === best.year && p.citations > best.citations)) best = p;
+    if (!best || p.citations > best.citations || (p.citations === best.citations && p.year < best.year)) best = p;
   }
   return best;
 }
