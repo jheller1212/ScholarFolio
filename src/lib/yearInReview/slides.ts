@@ -1,5 +1,6 @@
 import { venueDisplayName } from '../../utils/venue';
 import { buildHighlights, displayTitle, type CoAuthorThisYear, type Milestone, type YearInReview } from './compute';
+import { MAX_TOP_VENUES, MAX_TRADING_CARDS, MIN_STREAK, type Archetype, type CareerYear, type CoAuthorCard, type QuizOption, type Trophy, type VenueCount } from './insights';
 import { buildNetwork, type NetworkLayout } from './network';
 
 /**
@@ -18,12 +19,20 @@ export type StorySlide =
   | { id: 'total'; total: number; since: number | null }
   | { id: 'citations'; year: number; count: number; partial: boolean; growthPct: number | null; lastYearCount: number | null; series: Array<{ year: number; citations: number }> }
   | { id: 'mostCited'; year: number; title: string; venue: string; citations: number }
-  | { id: 'coauthors'; year: number; count: number; newCount: number; people: CoAuthorThisYear[]; more: number }
+  | { id: 'coauthors'; year: number; count: number; newCount: number; people: CoAuthorThisYear[]; more: number; everyone: CoAuthorThisYear[] }
   | { id: 'network'; year: number; owner: string; count: number; network: NetworkLayout }
   | { id: 'career'; totalCitations: number; hIndex: number }
   | { id: 'academicAge'; year: number; years: number; since: number; total: number }
   | { id: 'evergreen'; year: number; paperYear: number; age: number; title: string; venue: string; citations: number }
   | { id: 'loyal'; name: string; papers: number; since: number | null }
+  | { id: 'cards'; cards: CoAuthorCard[]; all: CoAuthorCard[] }
+  | { id: 'archetype'; archetype: Archetype }
+  | { id: 'streak'; year: number; years: number; since: number }
+  | { id: 'trophies'; year: number; trophies: Trophy[] }
+  | { id: 'venues'; year: number; scope: 'year' | 'career'; venues: VenueCount[]; all: VenueCount[] }
+  | { id: 'timeMachine'; year: number; series: CareerYear[] }
+  | { id: 'quiz'; year: number; options: QuizOption[]; answer: number }
+  | { id: 'book'; year: number; title: string; keywords: string[]; papers: number }
   | { id: 'summary'; year: number };
 
 export type StorySlideId = StorySlide['id'];
@@ -47,24 +56,48 @@ export function firstName(name: string): string {
   return /^\p{L}\.?$/u.test(first) ? name.trim() : first;
 }
 
-/** Most slides in one story, summary included (keeps the video within 30 s). */
-export const MAX_STORY_SLIDES = 10;
+/**
+ * Most slides in one on-screen story, summary included. The story moves on
+ * only when the viewer taps, so it can be longer than the video.
+ */
+export const MAX_STORY_SLIDES = 16;
+
+/** Most slides in the video, summary included (keeps it within 30 s). */
+export const VIDEO_MAX_SLIDES = 10;
+
+/** Interactive slides that only make sense on screen, never in the video. */
+export const NON_VIDEO_SLIDES: StorySlideId[] = ['quiz'];
 
 /**
  * When a story has more slides than MAX_STORY_SLIDES, these go first, weakest
  * first. The career paper count goes first because the academic-age slide
- * repeats it.
+ * repeats it; the loyal co-author is also the first trading card.
  */
-const DROP_ORDER: StorySlideId[] = ['total', 'loyal', 'evergreen', 'academicAge', 'network', 'milestone', 'coauthors', 'career', 'mostCited', 'citations', 'published'];
+const DROP_ORDER: StorySlideId[] = ['total', 'loyal', 'timeMachine', 'evergreen', 'network', 'streak', 'academicAge', 'venues', 'book', 'milestone', 'trophies', 'quiz', 'cards', 'archetype', 'coauthors', 'career', 'mostCited', 'citations', 'published'];
+
+/** The video's own drop order: the fixed best subset of what the story shows. */
+const VIDEO_DROP_ORDER: StorySlideId[] = ['total', 'loyal', 'timeMachine', 'streak', 'venues', 'evergreen', 'network', 'academicAge', 'book', 'milestone', 'trophies', 'cards', 'coauthors', 'archetype', 'career', 'mostCited', 'citations', 'published'];
+
+function capWith(slides: StorySlide[], max: number, order: StorySlideId[]): StorySlide[] {
+  let out = slides;
+  for (const id of order) {
+    if (out.length <= max) break;
+    out = out.filter(s => s.id !== id);
+  }
+  return out.length > max ? [...out.slice(0, max - 1), out[out.length - 1]] : out;
+}
 
 /** Trim a slide list to MAX_STORY_SLIDES, dropping the weakest slides first. */
 export function capStorySlides(slides: StorySlide[]): StorySlide[] {
-  let out = slides;
-  for (const id of DROP_ORDER) {
-    if (out.length <= MAX_STORY_SLIDES) break;
-    out = out.filter(s => s.id !== id);
-  }
-  return out.length > MAX_STORY_SLIDES ? [...out.slice(0, MAX_STORY_SLIDES - 1), out[out.length - 1]] : out;
+  return capWith(slides, MAX_STORY_SLIDES, DROP_ORDER);
+}
+
+/**
+ * The slides the video plays: the story's slides without the interactive
+ * ones, trimmed to VIDEO_MAX_SLIDES with the video's drop order. Idempotent.
+ */
+export function videoStorySlides(slides: StorySlide[]): StorySlide[] {
+  return capWith(slides.filter(s => !NON_VIDEO_SLIDES.includes(s.id)), VIDEO_MAX_SLIDES, VIDEO_DROP_ORDER);
 }
 
 /**
@@ -85,11 +118,20 @@ export function buildAllStorySlides(r: YearInReview): StorySlide[] {
   if (r.publicationsThisYear > 0) {
     slides.push({ id: 'published', year: r.year, count: r.publicationsThisYear, topVenue: r.topVenue });
   }
+  if (r.book && r.book.title.trim()) {
+    slides.push({ id: 'book', year: r.year, title: r.book.title, keywords: r.book.keywords, papers: r.book.papers });
+  }
   if (r.totalPublications > 0) {
     slides.push({ id: 'total', total: r.totalPublications, since: r.firstPublicationYear });
   }
   if (r.academicAge !== null && r.academicAge > 0 && r.firstPublicationYear) {
     slides.push({ id: 'academicAge', year: r.year, years: r.academicAge, since: r.firstPublicationYear, total: r.totalPublications });
+  }
+  if (r.careerSeries.length >= 3 && r.careerSeries.some(c => c.papers > 0 || c.citations > 0)) {
+    slides.push({ id: 'timeMachine', year: r.year, series: r.careerSeries });
+  }
+  if (r.streak >= MIN_STREAK) {
+    slides.push({ id: 'streak', year: r.year, years: r.streak, since: r.year - r.streak + 1 });
   }
   if (r.citationsThisYear !== null && r.citationsThisYear > 0) {
     slides.push({
@@ -101,6 +143,9 @@ export function buildAllStorySlides(r: YearInReview): StorySlide[] {
       lastYearCount: r.citationsLastYear,
       series: r.citationSeries,
     });
+  }
+  if (r.quiz && r.quiz.options.length >= 2) {
+    slides.push({ id: 'quiz', year: r.year, options: r.quiz.options, answer: r.quiz.answer });
   }
   if (r.mostCitedThisYear && r.mostCitedThisYear.citations > 0 && r.mostCitedThisYear.title.trim()) {
     slides.push({
@@ -122,6 +167,9 @@ export function buildAllStorySlides(r: YearInReview): StorySlide[] {
       citations: r.evergreenPaper.citations,
     });
   }
+  if (r.trophies.length > 0) {
+    slides.push({ id: 'trophies', year: r.year, trophies: r.trophies });
+  }
   if (r.coAuthorsThisYear > 0) {
     const people = r.coAuthors.slice(0, MAX_COAUTHOR_NAMES);
     slides.push({
@@ -131,13 +179,23 @@ export function buildAllStorySlides(r: YearInReview): StorySlide[] {
       newCount: r.newCoAuthors.length,
       people,
       more: Math.max(0, r.coAuthorsThisYear - people.length),
+      everyone: r.coAuthors,
     });
   }
   if (r.coAuthors.length >= 2) {
     slides.push({ id: 'network', year: r.year, owner: r.name, count: r.coAuthors.length, network: buildNetwork(r.name, r.coAuthors, r.coAuthorPapers) });
   }
+  if (r.coAuthorCards.length >= 2) {
+    slides.push({ id: 'cards', cards: r.coAuthorCards.slice(0, MAX_TRADING_CARDS), all: r.coAuthorCards });
+  }
   if (r.loyalCoAuthor && r.loyalCoAuthor.papers >= 2) {
     slides.push({ id: 'loyal', name: r.loyalCoAuthor.name, papers: r.loyalCoAuthor.papers, since: r.loyalCoAuthor.since });
+  }
+  if (r.topVenues && r.topVenues.venues.length >= 2) {
+    slides.push({ id: 'venues', year: r.year, scope: r.topVenues.scope, venues: r.topVenues.venues.slice(0, MAX_TOP_VENUES), all: r.topVenues.venues });
+  }
+  if (r.archetype) {
+    slides.push({ id: 'archetype', archetype: r.archetype });
   }
   if (r.totalCitations > 0 || r.hIndex > 0) {
     slides.push({ id: 'career', totalCitations: r.totalCitations, hIndex: r.hIndex });
@@ -203,7 +261,54 @@ export function exampleReview(year: number = new Date().getFullYear()): YearInRe
       url: '',
     },
     loyalCoAuthor: { name: 'J. de Vries', papers: 9, since: 2016 },
+    coAuthorCards: [
+      { name: 'J. de Vries', papers: 9, citations: 640, since: 2016 },
+      { name: 'K. Brandt', papers: 6, citations: 212, since: 2018 },
+      { name: 'P. Moreau', papers: 3, citations: 148, since: 2017 },
+      { name: 'M. Okafor', papers: 3, citations: 31, since: year },
+      { name: 'R. Silva', papers: 2, citations: 35, since: 2021 },
+      { name: 'L. Jansen', papers: 1, citations: 5, since: year },
+      { name: 'S. Tanaka', papers: 1, citations: 0, since: year },
+    ],
+    archetype: { id: 'steady-hand', n: 12, of: year - 2014 + 1, since: 2014 },
+    streak: year - 2018 + 1,
+    trophies: [
+      { kind: 'ranked', venue: 'Journal of Consumer Research' },
+      { kind: 'paper', threshold: 250, title: 'Defaults, inertia and the shopping cart' },
+      { kind: 'citations', threshold: 1000, thisYear: false },
+    ],
+    topVenues: {
+      scope: 'year',
+      venues: [
+        { name: 'Journal of Consumer Research', papers: 2 },
+        { name: 'Journal of Marketing', papers: 1 },
+        { name: 'Journal of Marketing Research', papers: 1 },
+      ],
+    },
+    careerSeries: exampleCareer(year),
+    quiz: {
+      options: [
+        { title: 'Default effects in subscription markets', citations: 11 },
+        { title: 'When nudges travel: a field experiment on default effects across markets', citations: 23 },
+        { title: 'Choice architecture for sustainable diets', citations: 6 },
+      ],
+      answer: 1,
+    },
+    book: { title: "Default: The Director's Cut", keywords: ['Default'], papers: 4 },
   };
+}
+
+/** The example researcher's papers and citations per year, 2014 to `year`. */
+function exampleCareer(year: number): CareerYear[] {
+  const papers = [1, 2, 3, 0, 3, 3, 4, 3, 4, 4, 3, 4, 4];
+  const citations = [0, 2, 8, 15, 24, 31, 38, 42, 76, 118, 164, 212, 196];
+  const out: CareerYear[] = [];
+  for (let y = 2014; y <= year; y++) {
+    const back = year - y;
+    const i = papers.length - 1 - back;
+    out.push({ year: y, papers: i >= 0 ? papers[i] : 0, citations: i >= 0 ? citations[i] : 0 });
+  }
+  return out;
 }
 
 /** Slides the researcher may leave out of their story, card and video. */
@@ -219,6 +324,14 @@ export const HIDEABLE_SLIDES: Array<{ id: StorySlideId; label: string }> = [
   { id: 'academicAge', label: 'Academic age' },
   { id: 'evergreen', label: 'Evergreen paper' },
   { id: 'loyal', label: 'Most loyal co-author' },
+  { id: 'book', label: 'Your year as a book' },
+  { id: 'timeMachine', label: 'Time machine' },
+  { id: 'streak', label: 'Publishing streak' },
+  { id: 'quiz', label: 'Quiz' },
+  { id: 'trophies', label: 'Trophy case' },
+  { id: 'cards', label: 'Co-author cards' },
+  { id: 'venues', label: 'Top venues' },
+  { id: 'archetype', label: 'Researcher type' },
 ];
 const HIDEABLE_IDS = new Set<string>(HIDEABLE_SLIDES.map(h => h.id));
 

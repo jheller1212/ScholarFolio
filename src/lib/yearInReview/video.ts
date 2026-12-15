@@ -1,7 +1,7 @@
 import { CARD_SIZES, renderYearCardSvg, type CardTheme } from './card';
 import type { YearInReview } from './compute';
 import { embeddedFontCss } from './export';
-import { fmt, type StorySlide } from './slides';
+import { fmt, videoStorySlides, type StorySlide } from './slides';
 import { NETWORK_BOX, NETWORK_LABEL_SIZE, nodeMap, type NetworkLayout } from './network';
 import { bigNumberCqw, nameCloudCqw, slideCopy, STAGE, STORY_STEP_MS, SUMMARY_COPY, titleCqw, valueText, type SlideCopy } from './storyCopy';
 import { blockLayoutFor, stickerFor, stickerPath } from './stickers';
@@ -577,6 +577,166 @@ function networkBlock(ctx: CanvasRenderingContext2D, network: NetworkLayout, ski
   };
 }
 
+/** Trophies and venues: a marker (diamond or number), a bold label and a quieter detail. */
+function listBlock(ctx: CanvasRenderingContext2D, items: NonNullable<SlideCopy['items']>, numbered: boolean, skin: StorySkin, family: string, local: number): Block {
+  const mt = 4 * U;
+  const ls = 5.8 * U;
+  const ds = 3.9 * U;
+  const indent = 9 * U;
+  const gap = 3 * U;
+  const laid = items.map(it => {
+    ctx.font = font(700, ls, family);
+    setTracking(ctx, 0, ls);
+    const label = wrapCanvasText(ctx, it.label, MAXW - indent, 2);
+    ctx.font = font(400, ds, SANS);
+    const detail = wrapCanvasText(ctx, it.detail, MAXW - indent, 2);
+    return { label, detail, h: label.length * ls * 1.15 + 0.6 * U + detail.length * ds * 1.35 };
+  });
+  return {
+    height: mt + laid.reduce((sum, l) => sum + l.h, 0) + gap * Math.max(0, laid.length - 1),
+    draw: y => {
+      let top = y + mt;
+      laid.forEach((l, i) => {
+        const p = entrance(local, at(STAGE.title + i * 2));
+        const rowTop = top;
+        withAlpha(ctx, p, () => {
+          const dy = (1 - p) * 24;
+          ctx.fillStyle = skin.accent;
+          if (numbered) {
+            ctx.font = font(700, 6.4 * U, SANS);
+            setTracking(ctx, 0, 1);
+            ctx.fillText(String(i + 1), PAD, rowTop + 6.4 * U * 0.85 + dy);
+          } else {
+            const c = 1.5 * U;
+            ctx.save();
+            ctx.translate(PAD + c, rowTop + 1.4 * U + c + dy);
+            ctx.rotate(Math.PI / 4);
+            ctx.fillRect(-c, -c, c * 2, c * 2);
+            ctx.restore();
+          }
+          ctx.font = font(700, ls, family);
+          setTracking(ctx, 0, ls);
+          ctx.fillStyle = skin.text;
+          l.label.forEach((line, li) => ctx.fillText(line, PAD + indent, rowTop + li * ls * 1.15 + ls * 0.85 + dy));
+          ctx.font = font(400, ds, SANS);
+          ctx.fillStyle = skin.muted;
+          const dTop = rowTop + l.label.length * ls * 1.15 + 0.6 * U;
+          l.detail.forEach((line, li) => ctx.fillText(line, PAD + indent, dTop + li * ds * 1.35 + ds * 0.85 + dy));
+        });
+        top += l.h + gap;
+      });
+    },
+  };
+}
+
+/** Co-author trading cards, two to a row (a fifth card spans the row). */
+function cardsBlock(ctx: CanvasRenderingContext2D, cards: NonNullable<SlideCopy['cards']>, skin: StorySkin, family: string, local: number): Block {
+  const mt = 4 * U;
+  const gap = 2.6 * U;
+  const ch = 21 * U;
+  const rows = Math.ceil(cards.length / 2);
+  const colW = (MAXW - gap) / 2;
+  return {
+    height: mt + rows * ch + (rows - 1) * gap,
+    draw: y => {
+      cards.forEach((c, i) => {
+        const p = entrance(local, at(STAGE.title + i * 2), 620);
+        if (p <= 0) return;
+        const row = Math.floor(i / 2);
+        const span = i === 4 && cards.length === 5;
+        const w = span ? MAXW : colW;
+        const x = PAD + (span ? 0 : (i % 2) * (colW + gap));
+        const top = y + mt + row * (ch + gap);
+        ctx.save();
+        ctx.globalAlpha = clamp(p * 1.6, 0, 1);
+        ctx.translate(x + w / 2, top + ch / 2);
+        const sc = punchScale(p);
+        ctx.scale(sc, sc);
+        ctx.translate(-w / 2, -ch / 2);
+        ctx.fillStyle = skin.bg[0];
+        ctx.strokeStyle = skin.accent;
+        ctx.lineWidth = 0.5 * U;
+        ctx.beginPath();
+        ctx.roundRect(0, 0, w, ch, 2.6 * U);
+        ctx.fill();
+        ctx.stroke();
+        const px = 3 * U;
+        ctx.textAlign = 'right';
+        ctx.font = font(700, 3 * U, SANS);
+        setTracking(ctx, 0, 1);
+        ctx.fillStyle = skin.accent;
+        ctx.fillText(`#${i + 1}`, w - 2 * U, 4.2 * U);
+        ctx.textAlign = 'left';
+        ctx.font = font(700, 4.6 * U, family);
+        ctx.fillStyle = skin.text;
+        const [name] = wrapCanvasText(ctx, c.name, w - px * 2 - 5 * U, 1);
+        ctx.fillText(name ?? '', px, 3 * U + 4.6 * U * 0.9);
+        const stats: Array<[string, string]> = [['Papers', fmt(c.papers)], ['Citations', fmt(c.citations)], ['Since', c.since ? String(c.since) : '–']];
+        stats.forEach(([k, v], si) => {
+          const by = 3 * U + 4.6 * U * 1.2 + 1.4 * U + (si + 1) * 3.3 * U * 1.25;
+          ctx.font = font(400, 3.3 * U, SANS);
+          ctx.fillStyle = skin.muted;
+          ctx.textAlign = 'left';
+          ctx.fillText(k, px, by);
+          ctx.font = font(700, 3.3 * U, SANS);
+          ctx.fillStyle = skin.text;
+          ctx.textAlign = 'right';
+          ctx.fillText(v, w - px, by);
+        });
+        ctx.textAlign = 'left';
+        ctx.restore();
+      });
+    },
+  };
+}
+
+/** Time machine: citations and papers per year as two bar rows, first and last year below. */
+function careerBlock(ctx: CanvasRenderingContext2D, career: NonNullable<SlideCopy['career']>, skin: StorySkin, local: number): Block {
+  const mt = 4 * U;
+  const labelH = 3.8 * U;
+  const rows: Array<{ key: 'citations' | 'papers'; label: string; h: number; hi: boolean }> = [
+    { key: 'citations', label: 'CITATIONS', h: 18 * U, hi: false },
+    { key: 'papers', label: 'PAPERS', h: 11 * U, hi: true },
+  ];
+  const gap = 0.6 * U;
+  const barW = (MAXW - gap * (career.length - 1)) / Math.max(1, career.length);
+  const rowGap = 2 * U;
+  const height = mt + rows.reduce((s, r) => s + labelH + r.h + rowGap, 0) + 3.4 * U;
+  return {
+    height,
+    draw: y => {
+      let top = y + mt;
+      for (const row of rows) {
+        const max = Math.max(1, ...career.map(c => c[row.key]));
+        withAlpha(ctx, entrance(local, at(STAGE.title)), () => {
+          ctx.font = font(600, 3 * U, SANS);
+          setTracking(ctx, 0.1, 3 * U);
+          ctx.fillStyle = skin.muted;
+          ctx.fillText(row.label, PAD, top + 3 * U);
+          setTracking(ctx, 0, 1);
+        });
+        const base = top + labelH + row.h;
+        career.forEach((c, i) => {
+          if (c[row.key] <= 0) return;
+          const grow = entrance(local, at(STAGE.title + Math.floor((i * 8) / Math.max(1, career.length))), 700);
+          const bh = Math.max(0.06, c[row.key] / max) * row.h * grow;
+          ctx.fillStyle = row.hi ? skin.barHighlight : skin.barMuted;
+          ctx.fillRect(PAD + i * (barW + gap), base - bh, barW, bh);
+        });
+        top = base + rowGap;
+      }
+      withAlpha(ctx, entrance(local, at(STAGE.title)), () => {
+        ctx.font = font(700, 2.8 * U, SANS);
+        ctx.fillStyle = skin.text;
+        ctx.fillText(String(career[0]?.year ?? ''), PAD, top + 2.8 * U);
+        ctx.textAlign = 'right';
+        ctx.fillText(String(career[career.length - 1]?.year ?? ''), PAD + MAXW, top + 2.8 * U);
+        ctx.textAlign = 'left';
+      });
+    },
+  };
+}
+
 function drawSlideContent(ctx: CanvasRenderingContext2D, fc: FrameContext, slide: Exclude<StorySlide, { id: 'summary' }>, skin: StorySkin, local: number): void {
   const copy = slideCopy(slide, fc.today);
   const heading = skin.serifHeadings ? SERIF : SANS;
@@ -586,13 +746,19 @@ function drawSlideContent(ctx: CanvasRenderingContext2D, fc: FrameContext, slide
 
   blocks.push(plainBlock(ctx, copy.kicker.toUpperCase(), 3.4 * U, { weight: 600, family: SANS, color: skin.muted, stage: 0, local, mt: 0, maxLines: 1, tracking: 0.12, lh: 1.6 }));
   blocks.push(wordBlock(ctx, copy.pre, 7.6 * U, skin.text, STAGE.pre, local));
-  if (copy.title) blocks.push(plainBlock(ctx, `“${copy.title}”`, titleCqw(copy.title) * U, { weight: 700, family: heading, color: skin.text, stage: STAGE.title, local, mt: 2 * U, lh: 1.12, maxLines: 24 }));
+  if (copy.title) blocks.push(plainBlock(ctx, copy.plainTitle ? copy.title : `“${copy.title}”`, titleCqw(copy.title) * U, { weight: 700, family: heading, color: skin.text, stage: STAGE.title, local, mt: 2 * U, lh: 1.12, maxLines: 24 }));
   if (copy.value !== null) blocks.push(numberBlock(ctx, copy, skin, local, copy.valuePrefix ? 4 * U : 1 * U));
   if (copy.post && !copy.valuePrefix && copy.value !== null) blocks.push(wordBlock(ctx, copy.post, 7.6 * U, skin.text, STAGE.post, local, 1 * U));
   if (copy.stat) blocks.push(plainBlock(ctx, `${copy.stat.label} ${valueText({ ...copy, valueText: undefined }, copy.stat.value)}.`, 9 * U, { weight: 700, family: SANS, color: skin.accent, stage: STAGE.sub - 2, local, mt: 2 * U, lh: 1.05, tracking: -0.03 }));
   if (copy.sub) blocks.push(plainBlock(ctx, copy.sub, 4.8 * U, { weight: 500, family: SANS, color: skin.muted, stage: STAGE.sub, local, mt: 3.5 * U, lh: 1.35 }));
   if (copy.people?.length) {
     blocks.push(nameCloudBlock(ctx, copy.people, copy.more ?? 0, skin, heading, local));
+  } else if (copy.items?.length) {
+    blocks.push(listBlock(ctx, copy.items, copy.numbered ?? false, skin, heading, local));
+  } else if (copy.cards?.length) {
+    blocks.push(cardsBlock(ctx, copy.cards, skin, heading, local));
+  } else if (copy.career?.length) {
+    blocks.push(careerBlock(ctx, copy.career, skin, local));
   } else if (copy.network) {
     blocks.push(networkBlock(ctx, copy.network, skin, local));
   } else if (copy.series?.length) {
@@ -716,8 +882,10 @@ export async function recordStoryVideo(opts: RecordOptions): Promise<RecordedVid
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('Canvas unavailable');
 
-  const fc: FrameContext = { slides: opts.slides, theme: opts.theme, urlLabel: opts.urlLabel, sourceLabel: opts.sourceLabel, cardImage, year: opts.review.year, today: new Date() };
-  const timeline = buildTimeline(opts.slides);
+  // The video plays its own fixed subset: no interactive slides, at most VIDEO_MAX_SLIDES.
+  const slides = videoStorySlides(opts.slides);
+  const fc: FrameContext = { slides, theme: opts.theme, urlLabel: opts.urlLabel, sourceLabel: opts.sourceLabel, cardImage, year: opts.review.year, today: new Date() };
+  const timeline = buildTimeline(slides);
   drawStoryFrame(ctx, fc, timeline, 0);
 
   const stream = canvas.captureStream(VIDEO_FPS);

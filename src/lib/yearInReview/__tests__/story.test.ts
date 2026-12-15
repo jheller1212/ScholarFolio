@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { buildCaption, buildToneCaption, displayTitle, MAX_TITLE_CHARS, type YearInReview } from '../compute';
-import { applyHidden, buildAllStorySlides, buildStorySlides, capStorySlides, MAX_STORY_SLIDES, exampleReview, firstName, maskReview, parseHidden, serializeHidden, type StorySlide } from '../slides';
+import { applyHidden, buildAllStorySlides, buildStorySlides, capStorySlides, HIDEABLE_SLIDES, MAX_STORY_SLIDES, exampleReview, firstName, maskReview, parseHidden, serializeHidden, VIDEO_MAX_SLIDES, videoStorySlides, type StorySlide } from '../slides';
 import { bigNumberCqw, growthLine, rateLine, slideCopy, titleCqw } from '../storyCopy';
 import {
   buildTimeline,
@@ -29,24 +29,43 @@ const DEC14 = new Date(2026, 11, 14);
 
 describe('buildStorySlides', () => {
   it('includes every slide when all data is present, intro first and summary last', () => {
-    expect(buildAllStorySlides(review()).map(s => s.id)).toEqual(['intro', 'published', 'total', 'academicAge', 'citations', 'mostCited', 'evergreen', 'coauthors', 'network', 'loyal', 'career', 'summary']);
+    expect(buildAllStorySlides(review()).map(s => s.id)).toEqual([
+      'intro', 'published', 'book', 'total', 'academicAge', 'timeMachine', 'streak', 'citations', 'quiz', 'mostCited', 'evergreen',
+      'trophies', 'coauthors', 'network', 'cards', 'loyal', 'venues', 'archetype', 'career', 'summary',
+    ]);
   });
 
-  it('caps the story at ten slides, dropping the weakest first', () => {
-    expect(ids(review())).toEqual(['intro', 'published', 'academicAge', 'citations', 'mostCited', 'evergreen', 'coauthors', 'network', 'career', 'summary']);
+  it('caps the story at sixteen slides, dropping the weakest first', () => {
+    expect(MAX_STORY_SLIDES).toBe(16);
+    expect(ids(review())).toEqual(['intro', 'published', 'book', 'academicAge', 'streak', 'citations', 'quiz', 'mostCited', 'trophies', 'coauthors', 'network', 'cards', 'venues', 'archetype', 'career', 'summary']);
     expect(ids(review())).toHaveLength(MAX_STORY_SLIDES);
-    expect(ids(review({ firsts: ['first-paper'] }))).toEqual(['intro', 'milestone', 'published', 'academicAge', 'citations', 'mostCited', 'coauthors', 'network', 'career', 'summary']);
+    expect(ids(review({ firsts: ['first-paper'] }))).toEqual(['intro', 'milestone', 'published', 'book', 'academicAge', 'streak', 'citations', 'quiz', 'mostCited', 'trophies', 'coauthors', 'cards', 'venues', 'archetype', 'career', 'summary']);
   });
 
   it('lets a dropped slide back in when another is hidden', () => {
-    expect(buildStorySlides(review(), ['citations', 'network']).map(s => s.id)).toEqual(['intro', 'published', 'total', 'academicAge', 'mostCited', 'evergreen', 'coauthors', 'loyal', 'career', 'summary']);
+    expect(buildStorySlides(review(), ['citations', 'network']).map(s => s.id)).toEqual(['intro', 'published', 'book', 'academicAge', 'timeMachine', 'streak', 'quiz', 'mostCited', 'evergreen', 'trophies', 'coauthors', 'cards', 'venues', 'archetype', 'career', 'summary']);
+  });
+
+  it('puts the quiz right before the most-cited reveal', () => {
+    const list = ids(review());
+    expect(list.indexOf('quiz') + 1).toBe(list.indexOf('mostCited'));
+  });
+
+  it('lets every new slide be hidden', () => {
+    const hideable = HIDEABLE_SLIDES.map(h => h.id);
+    for (const id of ['book', 'timeMachine', 'streak', 'quiz', 'trophies', 'cards', 'venues', 'archetype'] as const) {
+      expect(hideable).toContain(id);
+      expect(buildAllStorySlides(review()).map(s => s.id)).toContain(id);
+      expect(buildStorySlides(review(), [id]).map(s => s.id)).not.toContain(id);
+    }
+    expect(parseHidden('?hide=quiz,cards,bogus')).toEqual(['quiz', 'cards']);
   });
 
   it('leaves short stories alone and always keeps the summary last', () => {
-    const short = buildAllStorySlides(review({ coAuthors: [], coAuthorsThisYear: 0, coAuthorPapers: [], newCoAuthors: [] }));
-    expect(short).toHaveLength(MAX_STORY_SLIDES);
+    const short = buildAllStorySlides(review({ coAuthors: [], coAuthorsThisYear: 0, coAuthorPapers: [], newCoAuthors: [], coAuthorCards: [], book: null, quiz: null, streak: 0, careerSeries: [] }));
+    expect(short.length).toBeLessThanOrEqual(MAX_STORY_SLIDES);
     expect(capStorySlides(short)).toBe(short);
-    const many = Array.from({ length: 14 }, () => ({ id: 'intro' as const, name: 'X', year: 2026 }));
+    const many = Array.from({ length: 24 }, () => ({ id: 'intro' as const, name: 'X', year: 2026 }));
     const capped = capStorySlides([...many, { id: 'summary', year: 2026 }]);
     expect(capped).toHaveLength(MAX_STORY_SLIDES);
     expect(capped[capped.length - 1].id).toBe('summary');
@@ -72,8 +91,18 @@ describe('buildStorySlides', () => {
       academicAge: null,
       evergreenPaper: null,
       loyalCoAuthor: null,
+      coAuthorCards: [],
+      archetype: null,
+      streak: 0,
+      trophies: [],
+      topVenues: null,
+      careerSeries: [],
+      quiz: null,
+      book: null,
     });
     expect(ids(empty)).toEqual(['intro', 'summary']);
+    expect(ids(review({ streak: 2 }))).not.toContain('streak');
+    expect(ids(review({ coAuthorCards: review().coAuthorCards.slice(0, 1) }))).not.toContain('cards');
   });
 
   it('skips the citations slide for zero citations and the paper slide for an uncited paper', () => {
@@ -213,7 +242,7 @@ describe('hidden slides', () => {
 
   it('drops hidden slides from the story but never the intro or summary', () => {
     expect(applyHidden(buildStorySlides(review()), ['citations', 'career']).map(x => x.id))
-      .toEqual(['intro', 'published', 'academicAge', 'mostCited', 'evergreen', 'coauthors', 'network', 'summary']);
+      .toEqual(['intro', 'published', 'book', 'academicAge', 'streak', 'quiz', 'mostCited', 'trophies', 'coauthors', 'network', 'cards', 'venues', 'archetype', 'summary']);
   });
 
   it('removes hidden facts from the card highlights and citations from its stats', () => {
@@ -260,10 +289,16 @@ describe('firstName', () => {
 });
 
 describe('timing: hard 30 s cap', () => {
-  const maxSlides = buildStorySlides(review({ firsts: ['first-paper'] }));
-  it('the maximum slide set has ten slides, network included', () => {
+  const maxSlides = videoStorySlides(buildStorySlides(review({ firsts: ['first-paper'] })));
+  it('the video plays a fixed best subset of at most ten slides, never the quiz', () => {
+    expect(VIDEO_MAX_SLIDES).toBe(10);
     expect(maxSlides).toHaveLength(10);
-    expect(maxSlides.map(x => x.id)).toContain('network');
+    expect(maxSlides.map(x => x.id)).toEqual(['intro', 'published', 'citations', 'mostCited', 'trophies', 'coauthors', 'cards', 'archetype', 'career', 'summary']);
+    expect(maxSlides.map(x => x.id)).not.toContain('quiz');
+    expect(videoStorySlides(maxSlides)).toEqual(maxSlides);
+    // Short stories keep everything but the quiz.
+    const short: StorySlide[] = [{ id: 'intro', name: 'X', year: 2026 }, { id: 'quiz', year: 2026, options: [], answer: 0 }, { id: 'summary', year: 2026 }];
+    expect(videoStorySlides(short).map(x => x.id)).toEqual(['intro', 'summary']);
   });
 
   it('keeps the on-screen story, outro included, within 30 s', () => {
@@ -285,7 +320,7 @@ describe('timing: hard 30 s cap', () => {
   });
 
   it('finds the slide on screen at a time', () => {
-    const tl = buildTimeline(buildStorySlides(review()), 1000);
+    const tl = buildTimeline(videoStorySlides(buildStorySlides(review())), 1000);
     expect(slideAt(tl, 0)).toEqual({ index: 0, local: 0 });
     expect(slideAt(tl, 1500)).toEqual({ index: 1, local: 500 });
     expect(slideAt(tl, 999999).index).toBe(9);
