@@ -18,11 +18,29 @@
       "Bash(git pull:*)",
       "Bash(git fetch:*)",
       "Bash(git push -u origin claude/:*)",
-      "Bash(gh api repos/jheller1212/ScholarFolio/:*)",
       "Bash(node:*)",
       "Bash(curl:*)",
       "Bash(ffmpeg:*)",
-      "Bash(ffprobe:*)"
+      "Bash(ffprobe:*)",
+      "Bash(gh api repos/jheller1212/ScholarFolio:*)",
+      "Bash(python3:*)",
+      "Bash(cd:*)",
+      "Bash(ls:*)",
+      "Bash(cat:*)",
+      "Bash(head:*)",
+      "Bash(tail:*)",
+      "Bash(grep:*)",
+      "Bash(rg:*)",
+      "Bash(find:*)",
+      "Bash(wc:*)",
+      "Bash(sort:*)",
+      "Bash(uniq:*)",
+      "Bash(jq:*)",
+      "Bash(git branch:*)",
+      "Bash(git merge:*)",
+      "Bash(git show:*)",
+      "Bash(git rev-parse:*)",
+      "mcp__claude-code-remote__read_documentation"
     ]
   }
 }
