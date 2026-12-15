@@ -4,7 +4,7 @@ import { ChevronLeft, ChevronRight, LayoutTemplate, X } from 'lucide-react';
 import { useFocusTrap } from '../../hooks/useFocusTrap';
 import { prefersReducedMotion } from '../../lib/motion';
 import { trackEvent } from '../../lib/analytics';
-import { applyHidden, buildStorySlides, maskReview, type StorySlideId } from '../../lib/yearInReview/slides';
+import { applyHidden, buildAllStorySlides, capStorySlides, maskReview, type StorySlideId } from '../../lib/yearInReview/slides';
 import { skinVars, storySkin } from '../../lib/yearInReview/storyTheme';
 import { StoryBackdrop, StoryChrome, StorySlideView } from './StorySlideView';
 import { StorySummary } from './StorySummary';
@@ -45,8 +45,8 @@ const SWIPE_PX = 50;
  * appear at once.
  */
 export function UnwrappedStory({ review, profileUrl, sourceLabel, theme, onThemeChange, onClose, onSkipToCard, hidden = EMPTY, onHiddenChange, isOwner = null, onUnwrapOwn, reducedMotion }: UnwrappedStoryProps) {
-  const allSlides = useMemo(() => buildStorySlides(review), [review]);
-  const slides = useMemo(() => applyHidden(allSlides, hidden), [allSlides, hidden]);
+  const allSlides = useMemo(() => buildAllStorySlides(review), [review]);
+  const slides = useMemo(() => capStorySlides(applyHidden(allSlides, hidden)), [allSlides, hidden]);
   const shownReview = useMemo(() => maskReview(review, hidden), [review, hidden]);
   const reduced = useMemo(() => reducedMotion ?? prefersReducedMotion(), [reducedMotion]);
   // The current slide is tracked by id (ids are unique within a story), so

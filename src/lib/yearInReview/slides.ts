@@ -21,6 +21,9 @@ export type StorySlide =
   | { id: 'coauthors'; year: number; count: number; newCount: number; people: CoAuthorThisYear[]; more: number }
   | { id: 'network'; year: number; owner: string; count: number; network: NetworkLayout }
   | { id: 'career'; totalCitations: number; hIndex: number }
+  | { id: 'academicAge'; year: number; years: number; since: number; total: number }
+  | { id: 'evergreen'; year: number; paperYear: number; age: number; title: string; venue: string; citations: number }
+  | { id: 'loyal'; name: string; papers: number; since: number | null }
   | { id: 'summary'; year: number };
 
 export type StorySlideId = StorySlide['id'];
@@ -44,8 +47,36 @@ export function firstName(name: string): string {
   return /^\p{L}\.?$/u.test(first) ? name.trim() : first;
 }
 
-/** The slides for a review, in order, with empty ones left out. */
-export function buildStorySlides(r: YearInReview): StorySlide[] {
+/** Most slides in one story, summary included (keeps the video within 30 s). */
+export const MAX_STORY_SLIDES = 10;
+
+/**
+ * When a story has more slides than MAX_STORY_SLIDES, these go first, weakest
+ * first. The career paper count goes first because the academic-age slide
+ * repeats it.
+ */
+const DROP_ORDER: StorySlideId[] = ['total', 'loyal', 'evergreen', 'academicAge', 'network', 'milestone', 'coauthors', 'career', 'mostCited', 'citations', 'published'];
+
+/** Trim a slide list to MAX_STORY_SLIDES, dropping the weakest slides first. */
+export function capStorySlides(slides: StorySlide[]): StorySlide[] {
+  let out = slides;
+  for (const id of DROP_ORDER) {
+    if (out.length <= MAX_STORY_SLIDES) break;
+    out = out.filter(s => s.id !== id);
+  }
+  return out.length > MAX_STORY_SLIDES ? [...out.slice(0, MAX_STORY_SLIDES - 1), out[out.length - 1]] : out;
+}
+
+/**
+ * The story as played: every candidate slide, minus the hidden ones, trimmed
+ * to MAX_STORY_SLIDES. Hiding a slide can let a dropped one back in.
+ */
+export function buildStorySlides(r: YearInReview, hidden: StorySlideId[] = []): StorySlide[] {
+  return capStorySlides(applyHidden(buildAllStorySlides(r), hidden));
+}
+
+/** Every slide a review could have, in order, with empty ones left out (uncapped). */
+export function buildAllStorySlides(r: YearInReview): StorySlide[] {
   const slides: StorySlide[] = [{ id: 'intro', name: r.name, year: r.year }];
 
   // One "first" badge at most, right after the intro.
@@ -56,6 +87,9 @@ export function buildStorySlides(r: YearInReview): StorySlide[] {
   }
   if (r.totalPublications > 0) {
     slides.push({ id: 'total', total: r.totalPublications, since: r.firstPublicationYear });
+  }
+  if (r.academicAge !== null && r.academicAge > 0 && r.firstPublicationYear) {
+    slides.push({ id: 'academicAge', year: r.year, years: r.academicAge, since: r.firstPublicationYear, total: r.totalPublications });
   }
   if (r.citationsThisYear !== null && r.citationsThisYear > 0) {
     slides.push({
@@ -77,6 +111,17 @@ export function buildStorySlides(r: YearInReview): StorySlide[] {
       citations: r.mostCitedThisYear.citations,
     });
   }
+  if (r.evergreenPaper && r.evergreenPaper.citations > 0 && r.evergreenPaper.title.trim()) {
+    slides.push({
+      id: 'evergreen',
+      year: r.year,
+      paperYear: r.evergreenPaper.year,
+      age: r.year - r.evergreenPaper.year,
+      title: displayTitle(r.evergreenPaper.title),
+      venue: venueDisplayName(r.evergreenPaper.venue ?? ''),
+      citations: r.evergreenPaper.citations,
+    });
+  }
   if (r.coAuthorsThisYear > 0) {
     const people = r.coAuthors.slice(0, MAX_COAUTHOR_NAMES);
     slides.push({
@@ -90,6 +135,9 @@ export function buildStorySlides(r: YearInReview): StorySlide[] {
   }
   if (r.coAuthors.length >= 2) {
     slides.push({ id: 'network', year: r.year, owner: r.name, count: r.coAuthors.length, network: buildNetwork(r.name, r.coAuthors, r.coAuthorPapers) });
+  }
+  if (r.loyalCoAuthor && r.loyalCoAuthor.papers >= 2) {
+    slides.push({ id: 'loyal', name: r.loyalCoAuthor.name, papers: r.loyalCoAuthor.papers, since: r.loyalCoAuthor.since });
   }
   if (r.totalCitations > 0 || r.hIndex > 0) {
     slides.push({ id: 'career', totalCitations: r.totalCitations, hIndex: r.hIndex });
@@ -145,6 +193,16 @@ export function exampleReview(year: number = new Date().getFullYear()): YearInRe
       `7 co-authors in ${year}, including M. Okafor, J. de Vries and K. Brandt (3 for the first time)`,
     ],
     firsts: [],
+    academicAge: year - 2014,
+    evergreenPaper: {
+      title: 'Defaults, inertia and the shopping cart',
+      authors: ['A. Researcher', 'J. de Vries'],
+      venue: 'Journal of Marketing Research',
+      year: 2015,
+      citations: 312,
+      url: '',
+    },
+    loyalCoAuthor: { name: 'J. de Vries', papers: 9, since: 2016 },
   };
 }
 
@@ -158,6 +216,9 @@ export const HIDEABLE_SLIDES: Array<{ id: StorySlideId; label: string }> = [
   { id: 'coauthors', label: 'Co-authors' },
   { id: 'network', label: 'Network' },
   { id: 'career', label: 'All-time numbers' },
+  { id: 'academicAge', label: 'Academic age' },
+  { id: 'evergreen', label: 'Evergreen paper' },
+  { id: 'loyal', label: 'Most loyal co-author' },
 ];
 const HIDEABLE_IDS = new Set<string>(HIDEABLE_SLIDES.map(h => h.id));
 
@@ -206,6 +267,9 @@ export function maskReview(r: YearInReview, hidden: StorySlideId[]): YearInRevie
     coAuthorPapers: has('coauthors') ? [] : r.coAuthorPapers,
     firstPublicationYear: has('total') || has('career') ? null : r.firstPublicationYear,
     firsts: has('milestone') ? [] : r.firsts,
+    academicAge: has('academicAge') ? null : r.academicAge,
+    evergreenPaper: has('evergreen') ? null : r.evergreenPaper,
+    loyalCoAuthor: has('loyal') ? null : r.loyalCoAuthor,
   };
   const highlights = buildHighlights(variant).filter(line => !(has('published') && line.startsWith('No new publications')));
   return {

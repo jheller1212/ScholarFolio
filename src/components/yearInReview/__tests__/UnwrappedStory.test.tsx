@@ -65,14 +65,14 @@ describe('UnwrappedStory', () => {
     expect(currentSlide()).toBe('published');
     expect(screen.getByText('Tap for more')).toBeInTheDocument();
     tap(300);
-    expect(currentSlide()).toBe('total');
+    expect(currentSlide()).toBe('academicAge');
   });
 
   it('goes forward and back with the arrow keys and stays on the first slide', () => {
     renderStory();
     fireEvent.keyDown(document, { key: 'ArrowRight' });
     fireEvent.keyDown(document, { key: 'ArrowRight' });
-    expect(currentSlide()).toBe('total');
+    expect(currentSlide()).toBe('academicAge');
     fireEvent.keyDown(document, { key: 'ArrowLeft' });
     expect(currentSlide()).toBe('published');
     fireEvent.keyDown(document, { key: 'ArrowLeft' });
@@ -84,7 +84,7 @@ describe('UnwrappedStory', () => {
     renderStory();
     for (let i = 0; i < 12; i++) fireEvent.keyDown(document, { key: 'ArrowRight' });
     expect(currentSlide()).toBe('summary');
-    expect(screen.getByRole('heading', { name: 'That was your 2026.' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: "That's a wrap on 2026." })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Download image/ })).toBeInTheDocument();
     // Desktop (no share sheet): the primary button opens the platform picker.
     fireEvent.click(screen.getByRole('button', { name: /Share your year/ }));
@@ -102,7 +102,7 @@ describe('UnwrappedStory', () => {
     renderStory({ isOwner: false, onUnwrapOwn, onHiddenChange, hidden: ['citations'] });
     for (let i = 0; i < 12; i++) fireEvent.keyDown(document, { key: 'ArrowRight' });
     expect(currentSlide()).toBe('summary');
-    expect(screen.getByText('Slide 8 of 8')).toBeInTheDocument();
+    expect(screen.getByText('Slide 10 of 10')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /Unwrap your own year/ }));
     expect(onUnwrapOwn).toHaveBeenCalled();
     fireEvent.click(screen.getByRole('checkbox', { name: 'Career papers' }));

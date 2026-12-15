@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { buildCaption, buildToneCaption, displayTitle, MAX_TITLE_CHARS, type YearInReview } from '../compute';
-import { applyHidden, buildStorySlides, exampleReview, firstName, maskReview, parseHidden, serializeHidden, type StorySlide } from '../slides';
+import { applyHidden, buildAllStorySlides, buildStorySlides, capStorySlides, MAX_STORY_SLIDES, exampleReview, firstName, maskReview, parseHidden, serializeHidden, type StorySlide } from '../slides';
 import { bigNumberCqw, growthLine, rateLine, slideCopy, titleCqw } from '../storyCopy';
 import {
   buildTimeline,
@@ -24,12 +24,32 @@ function review(over: Partial<YearInReview> = {}): YearInReview {
 
 const ids = (r: YearInReview) => buildStorySlides(r).map(s => s.id);
 type Content = Exclude<StorySlide, { id: 'summary' }>;
-const slideOf = (r: YearInReview, id: StorySlide['id']) => buildStorySlides(r).find(x => x.id === id) as Content;
+const slideOf = (r: YearInReview, id: StorySlide['id']) => buildAllStorySlides(r).find(x => x.id === id) as Content;
 const DEC14 = new Date(2026, 11, 14);
 
 describe('buildStorySlides', () => {
   it('includes every slide when all data is present, intro first and summary last', () => {
-    expect(ids(review())).toEqual(['intro', 'published', 'total', 'citations', 'mostCited', 'coauthors', 'network', 'career', 'summary']);
+    expect(buildAllStorySlides(review()).map(s => s.id)).toEqual(['intro', 'published', 'total', 'academicAge', 'citations', 'mostCited', 'evergreen', 'coauthors', 'network', 'loyal', 'career', 'summary']);
+  });
+
+  it('caps the story at ten slides, dropping the weakest first', () => {
+    expect(ids(review())).toEqual(['intro', 'published', 'academicAge', 'citations', 'mostCited', 'evergreen', 'coauthors', 'network', 'career', 'summary']);
+    expect(ids(review())).toHaveLength(MAX_STORY_SLIDES);
+    expect(ids(review({ firsts: ['first-paper'] }))).toEqual(['intro', 'milestone', 'published', 'academicAge', 'citations', 'mostCited', 'coauthors', 'network', 'career', 'summary']);
+  });
+
+  it('lets a dropped slide back in when another is hidden', () => {
+    expect(buildStorySlides(review(), ['citations', 'network']).map(s => s.id)).toEqual(['intro', 'published', 'total', 'academicAge', 'mostCited', 'evergreen', 'coauthors', 'loyal', 'career', 'summary']);
+  });
+
+  it('leaves short stories alone and always keeps the summary last', () => {
+    const short = buildAllStorySlides(review({ coAuthors: [], coAuthorsThisYear: 0, coAuthorPapers: [], newCoAuthors: [] }));
+    expect(short).toHaveLength(MAX_STORY_SLIDES);
+    expect(capStorySlides(short)).toBe(short);
+    const many = Array.from({ length: 14 }, () => ({ id: 'intro' as const, name: 'X', year: 2026 }));
+    const capped = capStorySlides([...many, { id: 'summary', year: 2026 }]);
+    expect(capped).toHaveLength(MAX_STORY_SLIDES);
+    expect(capped[capped.length - 1].id).toBe('summary');
   });
 
   it('skips slides whose data is missing or zero instead of showing 0', () => {
@@ -49,6 +69,9 @@ describe('buildStorySlides', () => {
       coAuthorPapers: [],
       totalCitations: 0,
       hIndex: 0,
+      academicAge: null,
+      evergreenPaper: null,
+      loyalCoAuthor: null,
     });
     expect(ids(empty)).toEqual(['intro', 'summary']);
   });
@@ -118,25 +141,26 @@ describe('story copy', () => {
   it('speaks in second person with one punchline and one number per slide', () => {
     const r = review();
     expect(slideCopy(slideOf(r, 'intro'), DEC14)).toMatchObject({ pre: 'Dr. A. Researcher, your', valueText: '2026', post: 'in research is ready.' });
-    expect(slideCopy(slideOf(r, 'published'), DEC14)).toMatchObject({ pre: 'You shipped', value: 4, post: 'new papers.' });
-    expect(slideCopy(slideOf(r, 'total'), DEC14)).toMatchObject({ pre: "That's", value: 38, post: 'papers since 2014.', sub: "Who's counting? (We are.)" });
-    expect(slideCopy(slideOf(r, 'mostCited'), DEC14)).toMatchObject({ pre: 'Your 2026 hit:', valuePrefix: 'cited', value: 23, post: 'times.' });
-    expect(slideCopy(slideOf(r, 'career'), DEC14)).toMatchObject({ pre: 'All-time:', value: 1284, stat: { value: 17, label: 'h-index' }, sub: 'Context, not verdict.' });
+    expect(slideCopy(slideOf(r, 'published'), DEC14)).toMatchObject({ pre: 'Out of "under review":', value: 4, post: 'new papers.', sub: 'Every one of them survived Reviewer 2. Show-off.' });
+    expect(slideCopy(slideOf(r, 'total'), DEC14)).toMatchObject({ pre: "That's", value: 38, post: 'papers since 2014.', sub: "Who's counting? Your CV is." });
+    expect(slideCopy(slideOf(r, 'mostCited'), DEC14)).toMatchObject({ pre: 'Your 2026 crowd-pleaser:', valuePrefix: 'cited', value: 23, post: 'times.', sub: 'Some of them even cited the right paper.' });
+    expect(slideCopy(slideOf(r, 'career'), DEC14)).toMatchObject({ pre: 'All-time:', value: 1284, stat: { value: 17, label: 'h-index' }, sub: 'Context, not verdict. Reviewer 2 may disagree.' });
     expect(slideCopy(slideOf(review({ firsts: ['first-paper'] }), 'milestone'), DEC14)).toMatchObject({ pre: 'New badge:', valueText: '1st', post: 'Your first paper.' });
   });
 
   it('handles singulars', () => {
     const r = review({ publicationsThisYear: 1, newCoAuthors: ['M. Okafor'], coAuthors: [{ name: 'M. Okafor', papers: 1, firstTime: true }], coAuthorsThisYear: 1, coAuthorPapers: [[0]] });
     expect(slideCopy(slideOf(r, 'published'), DEC14).post).toBe('new paper.');
-    expect(slideCopy(slideOf(r, 'coauthors'), DEC14)).toMatchObject({ pre: 'You worked with', value: 1, post: 'co-author this year.' });
+    expect(slideCopy(slideOf(r, 'coauthors'), DEC14)).toMatchObject({ pre: 'You shared bylines with', value: 1, post: 'co-author this year.' });
+    expect(slideCopy(slideOf(r, 'published'), DEC14).sub).toBe('It survived peer review. Reviewer 2 has been informed.');
   });
 
   it('says how many co-authors there were and how many were new', () => {
     expect(slideCopy(slideOf(review(), 'coauthors'), DEC14)).toMatchObject({
-      pre: 'You worked with', value: 7, post: 'co-authors this year.', sub: '3 of them for the first time. Say hi!',
+      pre: 'You shared bylines with', value: 7, post: 'co-authors this year.', sub: '3 of them for the first time. Welcome to the author list.',
     });
     const none = review({ newCoAuthors: [], coAuthors: exampleReview(2026).coAuthors.map(c => ({ ...c, firstTime: false })) });
-    expect(slideCopy(slideOf(none, 'coauthors'), DEC14).sub).toBe('Say hi to the team:');
+    expect(slideCopy(slideOf(none, 'coauthors'), DEC14).sub).toBe('The author list, in person:');
   });
 
   it('describes the network without ranking anyone', () => {
@@ -157,7 +181,7 @@ describe('story copy', () => {
 
   it('never shames a down year', () => {
     expect(growthLine(24, false)).toBe('Up 24% on last year.');
-    expect(growthLine(-40, false)).toBe('Fewer than last year. Research has seasons.');
+    expect(growthLine(-40, false)).toBe('Fewer than last year. Citations have seasons too.');
     expect(growthLine(-40, true)).toContain('so far');
     expect(growthLine(1, false)).toBe('About the same as last year.');
     expect(growthLine(null, false)).toBeNull();
@@ -169,7 +193,7 @@ describe('story copy', () => {
       .filter((x): x is Content => x.id !== 'summary')
       .map(x => JSON.stringify(slideCopy(x, DEC14)))
       .join(' ');
-    expect(text).not.toMatch(/—|unlock|journey|dive in|elevate|let's unwrap/i);
+    expect(text).not.toMatch(/—|unlock|journey|dive in|delve|testament|elevate|let's unwrap/i);
   });
 
   it('sizes big numbers to fit: one digit fills the screen, long numbers shrink', () => {
@@ -189,7 +213,7 @@ describe('hidden slides', () => {
 
   it('drops hidden slides from the story but never the intro or summary', () => {
     expect(applyHidden(buildStorySlides(review()), ['citations', 'career']).map(x => x.id))
-      .toEqual(['intro', 'published', 'total', 'mostCited', 'coauthors', 'network', 'summary']);
+      .toEqual(['intro', 'published', 'academicAge', 'mostCited', 'evergreen', 'coauthors', 'network', 'summary']);
   });
 
   it('removes hidden facts from the card highlights and citations from its stats', () => {
@@ -264,7 +288,7 @@ describe('timing: hard 30 s cap', () => {
     const tl = buildTimeline(buildStorySlides(review()), 1000);
     expect(slideAt(tl, 0)).toEqual({ index: 0, local: 0 });
     expect(slideAt(tl, 1500)).toEqual({ index: 1, local: 500 });
-    expect(slideAt(tl, 999999).index).toBe(8);
+    expect(slideAt(tl, 999999).index).toBe(9);
   });
 });
 
