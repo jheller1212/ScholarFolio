@@ -42,7 +42,7 @@ import { warmYearCardPreview } from '../lib/yearInReview/links';
 import { availableReviewYears, computeYearInReview } from '../lib/yearInReview/compute';
 import { clearReviewAutoplay, peekReviewAutoplay, reviewYearFromSearch, setHideParam, setReviewParam } from '../lib/yearInReview/autoplay';
 import { parseHidden, serializeHidden, type StorySlideId } from '../lib/yearInReview/slides';
-import { isCardTheme, readSavedTheme, saveTheme } from '../lib/yearInReview/storyTheme';
+import { isCardTheme, DEFAULT_STORY_THEME, saveTheme } from '../lib/yearInReview/storyTheme';
 import type { CardTheme } from '../lib/yearInReview/card';
 import packageJson from '../../package.json';
 
@@ -98,11 +98,11 @@ export function ProfileView({
     return y ? { open: true, year: y } : { open: false };
   });
   useEffect(() => { clearReviewAutoplay(); }, []);
-  // A shared link carries the sharer's theme (?theme=vivid); otherwise the
-  // visitor's own last choice.
+  // A shared link carries the sharer's theme (?theme=light); otherwise the
+  // story always opens in the colourful vivid theme.
   const [yirTheme, setYirTheme] = useState<CardTheme>(() => {
     const fromLink = new URLSearchParams(window.location.search).get('theme');
-    return isCardTheme(fromLink) ? fromLink : readSavedTheme();
+    return isCardTheme(fromLink) ? fromLink : DEFAULT_STORY_THEME;
   });
   const changeYirTheme = (t: CardTheme) => { setYirTheme(t); saveTheme(t); };
   // Slides left out of the story/card/video; a shared link carries ?hide=.

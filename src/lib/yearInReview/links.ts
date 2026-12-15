@@ -25,7 +25,8 @@ const MEDIUM: Record<CampaignSource, string> = {
 export function yearInReviewLink(profileUrl: string, year: number, source: CampaignSource, theme?: CardTheme, hide?: string): string {
   const url = new URL(profileUrl);
   url.searchParams.set('review', String(year));
-  if (theme && theme !== 'dark') url.searchParams.set('theme', theme);
+  // Always carry the theme: it sets both the story and the link preview image.
+  if (theme) url.searchParams.set('theme', theme);
   // Slides the sharer left out (comma list) stay out for whoever opens it.
   if (hide) url.searchParams.set('hide', hide);
   url.searchParams.set('utm_source', source);
