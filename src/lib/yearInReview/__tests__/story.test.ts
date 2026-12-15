@@ -4,6 +4,7 @@ import { applyHidden, buildAllStorySlides, buildStorySlides, capStorySlides, HID
 import { bigNumberCqw, growthLine, rateLine, slideCopy, titleCqw } from '../storyCopy';
 import {
   buildTimeline,
+  coAuthorCardLayout,
   countUpValue,
   easeOutCubic,
   entrance,
@@ -384,5 +385,18 @@ describe('autoplay hand-off', () => {
     expect(peekReviewAutoplay(Date.now() + 10 * 60 * 1000)).toBeNull();
     clearReviewAutoplay();
     expect(peekReviewAutoplay()).toBeNull();
+  });
+});
+
+describe('coAuthorCardLayout (video trading cards)', () => {
+  it('keeps every stat row inside the card, with padding below the last one', () => {
+    for (const u of [1, 10.8]) {
+      const l = coAuthorCardLayout(u);
+      const lastDescent = l.statBaselines[2] + l.statSize * 0.25;
+      expect(lastDescent).toBeLessThan(l.height - 2 * u);
+      expect(l.statBaselines[0] - l.statSize).toBeGreaterThan(l.nameBaseline);
+      expect(l.statBaselines[1]).toBeGreaterThan(l.statBaselines[0]);
+      expect(l.statBaselines[2]).toBeGreaterThan(l.statBaselines[1]);
+    }
   });
 });

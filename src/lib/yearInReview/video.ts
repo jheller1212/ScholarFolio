@@ -629,11 +629,30 @@ function listBlock(ctx: CanvasRenderingContext2D, items: NonNullable<SlideCopy['
   };
 }
 
+/**
+ * Vertical layout of one co-author card, in multiples of U. The card's height
+ * follows from its text (name, then three stat rows), so the last row can
+ * never spill over the card's border.
+ */
+export function coAuthorCardLayout(u: number = U): { height: number; nameSize: number; nameBaseline: number; statSize: number; statBaselines: number[] } {
+  const padTop = 3 * u;
+  const padBottom = 2.6 * u;
+  const nameSize = 4.6 * u;
+  const statSize = 3.3 * u;
+  const rowH = statSize * 1.3;
+  const nameBaseline = padTop + nameSize * 0.9;
+  const statTop = nameBaseline + nameSize * 0.3 + 1.6 * u;
+  const statBaselines = [0, 1, 2].map(i => statTop + i * rowH + statSize * 0.85);
+  const height = statBaselines[2] + statSize * 0.25 + padBottom;
+  return { height, nameSize, nameBaseline, statSize, statBaselines };
+}
+
 /** Co-author trading cards, two to a row (a fifth card spans the row). */
 function cardsBlock(ctx: CanvasRenderingContext2D, cards: NonNullable<SlideCopy['cards']>, skin: StorySkin, family: string, local: number): Block {
   const mt = 4 * U;
   const gap = 2.6 * U;
-  const ch = 21 * U;
+  const layout = coAuthorCardLayout();
+  const ch = layout.height;
   const rows = Math.ceil(cards.length / 2);
   const colW = (MAXW - gap) / 2;
   return {
@@ -667,18 +686,22 @@ function cardsBlock(ctx: CanvasRenderingContext2D, cards: NonNullable<SlideCopy[
         ctx.fillStyle = skin.accent;
         ctx.fillText(`#${i + 1}`, w - 2 * U, 4.2 * U);
         ctx.textAlign = 'left';
-        ctx.font = font(700, 4.6 * U, family);
+        // Shrink a long name to fit (down to 70%) before cutting it with an ellipsis.
+        const nameMaxW = w - px * 2 - 5 * U;
+        ctx.font = font(700, layout.nameSize, family);
+        const fullW = ctx.measureText(c.name).width;
+        if (fullW > nameMaxW) ctx.font = font(700, Math.max(layout.nameSize * 0.7, layout.nameSize * (nameMaxW / fullW)), family);
         ctx.fillStyle = skin.text;
-        const [name] = wrapCanvasText(ctx, c.name, w - px * 2 - 5 * U, 1);
-        ctx.fillText(name ?? '', px, 3 * U + 4.6 * U * 0.9);
+        const [name] = wrapCanvasText(ctx, c.name, nameMaxW, 1);
+        ctx.fillText(name ?? '', px, layout.nameBaseline);
         const stats: Array<[string, string]> = [['Papers', fmt(c.papers)], ['Citations', fmt(c.citations)], ['Since', c.since ? String(c.since) : '–']];
         stats.forEach(([k, v], si) => {
-          const by = 3 * U + 4.6 * U * 1.2 + 1.4 * U + (si + 1) * 3.3 * U * 1.25;
-          ctx.font = font(400, 3.3 * U, SANS);
+          const by = layout.statBaselines[si];
+          ctx.font = font(400, layout.statSize, SANS);
           ctx.fillStyle = skin.muted;
           ctx.textAlign = 'left';
           ctx.fillText(k, px, by);
-          ctx.font = font(700, 3.3 * U, SANS);
+          ctx.font = font(700, layout.statSize, SANS);
           ctx.fillStyle = skin.text;
           ctx.textAlign = 'right';
           ctx.fillText(v, w - px, by);
