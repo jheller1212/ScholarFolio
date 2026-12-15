@@ -41,7 +41,9 @@ export const scholarService = {
             'Authorization': `Bearer ${supabaseKey}`
           },
           body: JSON.stringify({ action: 'search', query }),
-          signal: timeoutSignal(10000)
+          // A name search is one Scholar query plus a profile preview and
+          // regularly takes 8-12 s; 10 s cut off real results.
+          signal: timeoutSignal(25000)
         }
       );
 
