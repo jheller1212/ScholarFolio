@@ -16,9 +16,10 @@ describe('yearInReviewLink', () => {
     expect(u.searchParams.get('x')).toBe('1');
     expect(u.searchParams.get('utm_medium')).toBe('email');
   });
-  it('carries a non-default card theme for the link preview', () => {
+  it('carries the card theme for the story and the link preview', () => {
     expect(new URL(yearInReviewLink('https://scholarfolio.org/ada', 2026, 'x', 'vivid')).searchParams.get('theme')).toBe('vivid');
-    expect(new URL(yearInReviewLink('https://scholarfolio.org/ada', 2026, 'x', 'dark')).searchParams.has('theme')).toBe(false);
+    expect(new URL(yearInReviewLink('https://scholarfolio.org/ada', 2026, 'x', 'dark')).searchParams.get('theme')).toBe('dark');
+    expect(new URL(yearInReviewLink('https://scholarfolio.org/ada', 2026, 'x')).searchParams.has('theme')).toBe(false);
   });
 });
 

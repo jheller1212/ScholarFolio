@@ -124,6 +124,9 @@ export function skinVars(skin: StorySkin): Record<string, string> {
 const THEME_KEY = 'sf_yir_theme';
 
 /** The theme the visitor picked last time, if any (per browser). */
+/** The theme every story opens in unless a shared link says otherwise. */
+export const DEFAULT_STORY_THEME: CardTheme = 'vivid';
+
 export function readSavedTheme(fallback: CardTheme = 'dark'): CardTheme {
   try {
     const v = localStorage.getItem(THEME_KEY);
