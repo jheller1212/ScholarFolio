@@ -38,8 +38,19 @@ regressions, so this is safe to wire into CI.
 | case | why it's hard |
 |---|---|
 | `Muller` ↔ `Mueller` (neither spelled with the umlaut) | Bridging them requires collapsing `ue`→`u`, which measurably conflates real distinct surnames — Yu/Yue, Cho/Choe, Sun/Suen, Baur/Bauer. Handling `Müller` against either spelling is safe and *is* supported; only the two-ASCII-variants case is not. |
-| `J García` ↔ `Juan García López` | Matching on one surname of a double surname would merge anyone sharing it. |
 | `S O Brien` ↔ `Sean O'Brien` | Dropping the apostrophe makes the surname split into two tokens, indistinguishable from a genuine two-token name. |
+
+### Paternal-surname-only bylines
+
+`J García` ↔ `Juan García López` and `C Bazán` ↔ `Ciro Eduardo Bazán Navarro`
+are now matched: the byline's surname must equal the reference's
+second-to-last token and its given names must align, in order from the first,
+with the reference's. When only one given name precedes the surname the
+reference must also look Iberian (diacritic, `-ez` surname or hyphenated double
+surname) so that `J Paul` ↔ `John Paul Smith` stays apart. A plain-ASCII
+reference such as `Juan Garcia Lopez` is still matched through the `-ez`
+ending; one such as `Ana Silva Costa` is not (known limitation). See
+`isPaternalSurnameByline` in `src/utils/authorIdentity.ts`.
 
 ## `run.ts` — regression sweep over real profiles
 

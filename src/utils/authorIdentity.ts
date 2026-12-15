@@ -95,6 +95,8 @@ export function initialsSequence(given: string[]): string[] {
   return out;
 }
 
+const SURNAME_PARTICLES = new Set(['van', 'von', 'de', 'del', 'della', 'di', 'da', 'do', 'dos', 'das', 'du', 'le', 'la', 'el', 'al', 'bin', 'ibn', 'den', 'der', 'het', 'ter', 'ten']);
+
 /** Parse a name into { given, last }. Handles "Last, First" and multi-word
  *  surname particles (van, de, von …). */
 export function parseName(cleaned: string): { given: string[]; last: string } {
@@ -108,7 +110,7 @@ export function parseName(cleaned: string): { given: string[]; last: string } {
   if (parts.length === 0) return { given: [], last: '' };
   if (parts.length === 1) return { given: [], last: parts[0] };
 
-  const prefixes = new Set(['van', 'von', 'de', 'del', 'della', 'di', 'da', 'do', 'dos', 'das', 'du', 'le', 'la', 'el', 'al', 'bin', 'ibn', 'den', 'der', 'het', 'ter', 'ten']);
+  const prefixes = SURNAME_PARTICLES;
   // The surname begins at the FIRST particle, not the last: Portuguese and
   // Spanish names put a full double surname behind one ("AI dos Santos Couto"
   // is given "AI" + surname "dos Santos Couto"). Walking back only over
@@ -264,9 +266,113 @@ export function isSameResearcher(byline: string, reference: string): boolean {
 
   if (compoundSurnamesMatch(a, b) && initialsCompatible(aInitials, bInitials)) return true;
 
+  if (isPaternalSurnameByline(a, reference)) return true;
+
   return surnamesCompatible(a.last, b.last)
     && initialsCompatible(aInitials, bInitials)
     && givenNamesDifferByOneTypo(a.given, b.given);
+}
+
+/**
+ * Hispanic and Lusophone double surnames: "Ciro Eduardo Bazán Navarro" (given
+ * "Ciro Eduardo", paternal "Bazán", maternal "Navarro") very often publishes as
+ * "C Bazán" — the paternal surname alone. Space-separated, the paternal surname
+ * is indistinguishable from a middle name to parseName, so none of the checks
+ * above see it as a surname.
+ *
+ * The rule, kept deliberately narrow:
+ *  1. The reference has at least three name tokens once a trailing hyphenated
+ *     double surname is split ("Bazán-Navarro" counts as two).
+ *  2. The byline's surname is a single token equal (diacritic-insensitively)
+ *     to the reference's SECOND-TO-LAST token — the paternal surname followed
+ *     by exactly one maternal surname. Not a particle, at least 3 letters.
+ *  3. The byline's given names align, in order and from the first one, with
+ *     the reference tokens before that surname: initials must match the
+ *     corresponding initial, spelt-out names must match the whole token, and
+ *     the byline may not carry more names than the reference has. "C Bazán",
+ *     "CE Bazán" and "Ciro Bazán" match; "E Bazán" and "J Bazán" do not.
+ *  4. When only ONE given name precedes the matched token ("Juan García
+ *     López" vs "J García") the structure is the same as an Anglo middle name
+ *     ("John Paul Smith" vs "J Paul"), so the reference must also look Iberian:
+ *     a hyphenated double surname, a diacritic in the surname tokens, or a
+ *     surname ending in the patronymic "-ez". With two or more given tokens in
+ *     front the middle-name reading would need the byline to use a third
+ *     forename as a surname, which is not a realistic co-author.
+ */
+function isPaternalSurnameByline(
+  byline: { given: string[]; last: string },
+  reference: string
+): boolean {
+  if (byline.given.length === 0 || /[\s-]/.test(byline.last)) return false;
+  const bylineSurname = canonicalNameKey(byline.last);
+  if (bylineSurname.length < 3 || SURNAME_PARTICLES.has(bylineSurname)) return false;
+
+  const cleaned = cleanKeepCase(reference);
+  if (cleaned.includes(',')) return false;
+  const tokens = cleaned.split(' ').filter(Boolean);
+  let hyphenated = false;
+  const last = tokens[tokens.length - 1] ?? '';
+  const lastParts = last.split('-').filter(Boolean);
+  if (lastParts.length === 2) {
+    tokens.splice(tokens.length - 1, 1, ...lastParts);
+    hyphenated = true;
+  }
+  if (tokens.length < 3) return false;
+
+  const k = tokens.length - 2;
+  const paternal = tokens[k];
+  const maternal = tokens[k + 1];
+  if (canonicalNameKey(paternal) !== bylineSurname) return false;
+  if (isInitialsBlock(maternal) || isInitialsBlock(paternal)) return false;
+
+  const givenTokens = tokens
+    .slice(0, k)
+    .filter(t => !SURNAME_PARTICLES.has(t.toLowerCase()));
+  if (givenTokens.length === 0) return false;
+
+  if (givenTokens.length === 1 && !hyphenated) {
+    const surnameText = `${paternal} ${maternal}`;
+    const iberian = surnameText !== bareLetters(surnameText)
+      || /ez$/i.test(paternal)
+      || /ez$/i.test(maternal);
+    if (!iberian) return false;
+  }
+
+  return givenNamesAlign(byline.given, givenTokens);
+}
+
+/** One position in a sequence of given names: its initial, and the spelt-out
+ *  name when the token is not itself an initial. */
+interface GivenUnit { initial: string; full: string | null }
+
+function givenUnits(tokens: string[]): GivenUnit[] {
+  const units: GivenUnit[] = [];
+  for (const token of tokens) {
+    for (const part of token.split('-').filter(Boolean)) {
+      const key = canonicalNameKey(part);
+      if (!key) continue;
+      if (isInitialsBlock(part)) {
+        for (const ch of key) units.push({ initial: ch, full: null });
+      } else {
+        units.push({ initial: key[0], full: key });
+      }
+    }
+  }
+  return units;
+}
+
+/** Byline given names that are an in-order prefix of the reference's: each
+ *  initial matches the reference name at that position, each spelt-out name
+ *  matches it exactly. */
+function givenNamesAlign(bylineGiven: string[], referenceGiven: string[]): boolean {
+  const a = givenUnits(bylineGiven);
+  const b = givenUnits(referenceGiven);
+  if (a.length === 0 || a.length > b.length) return false;
+  return a.every((unit, i) => {
+    if (unit.initial !== b[i].initial) return false;
+    if (unit.full && b[i].full && unit.full !== b[i].full) return false;
+    return true;
+  });
 }
 
 /**
