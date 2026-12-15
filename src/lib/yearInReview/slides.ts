@@ -2,6 +2,7 @@ import { venueDisplayName } from '../../utils/venue';
 import { buildHighlights, displayTitle, type CoAuthorThisYear, type Milestone, type YearInReview } from './compute';
 import { MAX_TOP_VENUES, MAX_TRADING_CARDS, MIN_STREAK, type Archetype, type CareerYear, type CoAuthorCard, type QuizOption, type Trophy, type VenueCount } from './insights';
 import { buildNetwork, type NetworkLayout } from './network';
+import type { YearExtras } from './openalexExtras';
 
 /**
  * The "unwrapped" story: the year in review as a sequence of full-screen
@@ -33,6 +34,10 @@ export type StorySlide =
   | { id: 'timeMachine'; year: number; series: CareerYear[] }
   | { id: 'quiz'; year: number; options: QuizOption[]; answer: number }
   | { id: 'book'; year: number; title: string; keywords: string[]; papers: number }
+  // OpenAlex extras: only when that data was ready as the story opened.
+  | { id: 'fans'; year: number; fans: Array<{ name: string; citations: number }> }
+  | { id: 'references'; year: number; median: number; oldest: { title: string; year: number } | null; sampled: number }
+  | { id: 'topics'; year: number; topics: Array<{ name: string; works: number }> }
   | { id: 'summary'; year: number };
 
 export type StorySlideId = StorySlide['id'];
@@ -65,15 +70,31 @@ export const MAX_STORY_SLIDES = 16;
 /** Most slides in the video, summary included (keeps it within 30 s). */
 export const VIDEO_MAX_SLIDES = 10;
 
-/** Interactive slides that only make sense on screen, never in the video. */
-export const NON_VIDEO_SLIDES: StorySlideId[] = ['quiz'];
+/**
+ * Slides fed by OpenAlex rather than the profile itself. They arrive late (or
+ * not at all), so they are optional extras: never in the video, and the first
+ * to go when the story is over its cap, so they never push out a regular slide.
+ */
+export const OPENALEX_SLIDES: StorySlideId[] = ['fans', 'references', 'topics'];
+
+/** Slides that never appear in the video: interactive ones and the OpenAlex extras. */
+export const NON_VIDEO_SLIDES: StorySlideId[] = ['quiz', ...OPENALEX_SLIDES];
+
+/** A fan needs at least this many citing papers in the year to be shown. */
+export const MIN_FAN_CITATIONS = 2;
+export const MAX_FANS = 3;
+/** Fewest dated references behind a "reference age" slide. */
+export const MIN_REFERENCES_SAMPLED = 10;
+export const MAX_TOPICS = 3;
 
 /**
  * When a story has more slides than MAX_STORY_SLIDES, these go first, weakest
- * first. The career paper count goes first because the academic-age slide
- * repeats it; the loyal co-author is also the first trading card.
+ * first. The optional OpenAlex slides go before any regular one (fans last of
+ * the three), so they only ever fill free room. Then the career paper count,
+ * because the academic-age slide repeats it; the loyal co-author is also the
+ * first trading card.
  */
-const DROP_ORDER: StorySlideId[] = ['total', 'loyal', 'timeMachine', 'evergreen', 'network', 'streak', 'academicAge', 'venues', 'book', 'milestone', 'trophies', 'quiz', 'cards', 'archetype', 'coauthors', 'career', 'mostCited', 'citations', 'published'];
+const DROP_ORDER: StorySlideId[] = ['references', 'topics', 'fans', 'total', 'loyal', 'timeMachine', 'evergreen', 'network', 'streak', 'academicAge', 'venues', 'book', 'milestone', 'trophies', 'quiz', 'cards', 'archetype', 'coauthors', 'career', 'mostCited', 'citations', 'published'];
 
 /** The video's own drop order: the fixed best subset of what the story shows. */
 const VIDEO_DROP_ORDER: StorySlideId[] = ['total', 'loyal', 'timeMachine', 'streak', 'venues', 'evergreen', 'network', 'academicAge', 'book', 'milestone', 'trophies', 'cards', 'coauthors', 'archetype', 'career', 'mostCited', 'citations', 'published'];
@@ -104,12 +125,62 @@ export function videoStorySlides(slides: StorySlide[]): StorySlide[] {
  * The story as played: every candidate slide, minus the hidden ones, trimmed
  * to MAX_STORY_SLIDES. Hiding a slide can let a dropped one back in.
  */
-export function buildStorySlides(r: YearInReview, hidden: StorySlideId[] = []): StorySlide[] {
-  return capStorySlides(applyHidden(buildAllStorySlides(r), hidden));
+export function buildStorySlides(r: YearInReview, hidden: StorySlideId[] = [], extras: YearExtras | null = null): StorySlide[] {
+  return capStorySlides(applyHidden(buildAllStorySlides(r, extras), hidden));
 }
 
-/** Every slide a review could have, in order, with empty ones left out (uncapped). */
-export function buildAllStorySlides(r: YearInReview): StorySlide[] {
+const posInt = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n) && n > 0;
+const text = (v: unknown): string => (typeof v === 'string' ? v.trim() : '');
+
+/**
+ * The three OpenAlex slides, each only when its data clears the bar. Defensive
+ * about shape: anything malformed leaves that slide out rather than failing.
+ */
+export function openAlexSlides(year: number, extras: YearExtras | null | undefined): {
+  fans: Extract<StorySlide, { id: 'fans' }> | null;
+  references: Extract<StorySlide, { id: 'references' }> | null;
+  topics: Extract<StorySlide, { id: 'topics' }> | null;
+} {
+  const none = { fans: null, references: null, topics: null };
+  if (!extras || typeof extras !== 'object') return none;
+  try {
+    const fans = (Array.isArray(extras.biggestFans) ? extras.biggestFans : [])
+      .map(f => ({ name: text(f?.name), citations: f?.citations }))
+      .filter((f): f is { name: string; citations: number } => !!f.name && posInt(f.citations) && f.citations >= MIN_FAN_CITATIONS)
+      .map(f => ({ name: f.name, citations: Math.round(f.citations) }))
+      .sort((a, b) => b.citations - a.citations)
+      .slice(0, MAX_FANS);
+
+    const ra = extras.referenceAge;
+    const median = ra && typeof ra.median === 'number' && Number.isFinite(ra.median) && ra.median >= 0 ? Math.round(ra.median) : null;
+    const sampled = ra && posInt(ra.sampled) ? ra.sampled : 0;
+    const oldestTitle = text(ra?.oldest?.title);
+    const oldestYear = ra?.oldest?.year;
+    const oldest = oldestTitle && posInt(oldestYear) && oldestYear <= year ? { title: displayTitle(oldestTitle), year: oldestYear } : null;
+
+    const topics = (Array.isArray(extras.topTopics) ? extras.topTopics : [])
+      .map(t => ({ name: text(t?.name), works: t?.works }))
+      .filter((t): t is { name: string; works: number } => !!t.name && posInt(t.works))
+      .map(t => ({ name: t.name, works: Math.round(t.works) }))
+      .slice(0, MAX_TOPICS);
+
+    return {
+      fans: fans.length ? { id: 'fans', year, fans } : null,
+      references: median !== null && sampled >= MIN_REFERENCES_SAMPLED ? { id: 'references', year, median, oldest, sampled } : null,
+      topics: topics.length ? { id: 'topics', year, topics } : null,
+    };
+  } catch {
+    return none;
+  }
+}
+
+/**
+ * Every slide a review could have, in order, with empty ones left out
+ * (uncapped). `extras` adds the OpenAlex slides; without it the list is
+ * exactly what it was before they existed.
+ */
+export function buildAllStorySlides(r: YearInReview, extras: YearExtras | null = null): StorySlide[] {
+  const oa = openAlexSlides(r.year, extras);
   const slides: StorySlide[] = [{ id: 'intro', name: r.name, year: r.year }];
 
   // One "first" badge at most, right after the intro.
@@ -121,6 +192,7 @@ export function buildAllStorySlides(r: YearInReview): StorySlide[] {
   if (r.book && r.book.title.trim()) {
     slides.push({ id: 'book', year: r.year, title: r.book.title, keywords: r.book.keywords, papers: r.book.papers });
   }
+  if (oa.topics) slides.push(oa.topics);
   if (r.totalPublications > 0) {
     slides.push({ id: 'total', total: r.totalPublications, since: r.firstPublicationYear });
   }
@@ -156,6 +228,7 @@ export function buildAllStorySlides(r: YearInReview): StorySlide[] {
       citations: r.mostCitedThisYear.citations,
     });
   }
+  if (oa.fans) slides.push(oa.fans);
   if (r.evergreenPaper && r.evergreenPaper.citations > 0 && r.evergreenPaper.title.trim()) {
     slides.push({
       id: 'evergreen',
@@ -194,6 +267,7 @@ export function buildAllStorySlides(r: YearInReview): StorySlide[] {
   if (r.topVenues && r.topVenues.venues.length >= 2) {
     slides.push({ id: 'venues', year: r.year, scope: r.topVenues.scope, venues: r.topVenues.venues.slice(0, MAX_TOP_VENUES), all: r.topVenues.venues });
   }
+  if (oa.references) slides.push(oa.references);
   if (r.archetype) {
     slides.push({ id: 'archetype', archetype: r.archetype });
   }
@@ -332,6 +406,9 @@ export const HIDEABLE_SLIDES: Array<{ id: StorySlideId; label: string }> = [
   { id: 'cards', label: 'Co-author cards' },
   { id: 'venues', label: 'Top venues' },
   { id: 'archetype', label: 'Researcher type' },
+  { id: 'fans', label: 'Biggest fans' },
+  { id: 'references', label: 'Age of your references' },
+  { id: 'topics', label: 'Your year in topics' },
 ];
 const HIDEABLE_IDS = new Set<string>(HIDEABLE_SLIDES.map(h => h.id));
 

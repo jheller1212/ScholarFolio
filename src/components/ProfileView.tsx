@@ -40,6 +40,7 @@ import { trackProfileView } from '../services/profile-views';
 import { useProfileViewEvent } from '../hooks/useProfileViewEvent';
 import { warmYearCardPreview } from '../lib/yearInReview/links';
 import { availableReviewYears, computeYearInReview } from '../lib/yearInReview/compute';
+import { useYearExtras } from '../lib/yearInReview/useYearExtras';
 import { clearReviewAutoplay, peekReviewAutoplay, reviewYearFromSearch, setHideParam, setReviewParam } from '../lib/yearInReview/autoplay';
 import { parseHidden, serializeHidden, type StorySlideId } from '../lib/yearInReview/slides';
 import { isCardTheme, DEFAULT_STORY_THEME, saveTheme } from '../lib/yearInReview/storyTheme';
@@ -152,6 +153,10 @@ export function ProfileView({
   const storyYear = story.year && reviewYears.includes(story.year) ? story.year : reviewYears[0];
   const storyReview = useMemo(() => (data && story.open ? computeYearInReview(data, storyYear) : null), [data, story.open, storyYear]);
   const anyReviewOpen = story.open || yearInReview.open;
+  // OpenAlex extras for the story, fetched in the background once the profile
+  // (and, for Scholar profiles, its open-access match) is in. Optional: the
+  // story is unchanged without them.
+  const yearExtras = useYearExtras(data, rawUserId, data ? storyYear : null);
 
   // Keep ?review=YYYY in the address bar while the story plays, so the page
   // can be shared or reloaded mid-story; drop it once everything is closed.
@@ -558,6 +563,7 @@ export function ProfileView({
             onSkipToCard={() => { setStory({ open: false }); setYearInReview({ open: true, year: storyYear }); }}
             hidden={yirHidden}
             onHiddenChange={changeYirHidden}
+            extras={yearExtras}
             isOwner={claimedSlug ? claimedByCurrentUser : null}
             onUnwrapOwn={() => {
               setStory({ open: false });

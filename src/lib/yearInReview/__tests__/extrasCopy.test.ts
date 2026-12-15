@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeAll } from 'vitest';
 import { buildAllStorySlides, exampleReview, videoStorySlides, type StorySlide } from '../slides';
-import { ARCHETYPE_COPY, archetypeReason, QUIZ_COPY, slideCopy, slideReceipts, streakLine, trophyItem } from '../storyCopy';
+import { ARCHETYPE_COPY, archetypeReason, OPENALEX_SOURCE, QUIZ_COPY, referenceAgeLine, slideCopy, slideReceipts, streakLine, trophyItem } from '../storyCopy';
+import type { YearExtras } from '../openalexExtras';
 import { buildTimeline, drawStoryFrame, type FrameContext } from '../video';
 import type { Archetype, ArchetypeId } from '../insights';
 
@@ -106,9 +107,22 @@ describe('copy for the new slides', () => {
   });
 
   it('never ranks anyone, and avoids cliches, em dashes and emoji', () => {
+    // The OpenAlex slides, every reference-age branch included.
+    const extras: YearExtras = {
+      biggestFans: [{ name: 'Fan One', citations: 5 }, { name: 'Fan Two', citations: 2 }],
+      referenceAge: { median: 3, mean: 4, oldest: { title: 'An old classic', year: 1950 }, sampled: 30 },
+      topTopics: [{ name: 'Topic', works: 2 }],
+    };
+    const oaCopy = buildAllStorySlides(r, extras)
+      .filter(s => s.id === 'fans' || s.id === 'references' || s.id === 'topics')
+      .map(s => JSON.stringify(slideCopy(s as Content, DEC14)));
+    expect(oaCopy).toHaveLength(3);
     const text = NEW_IDS.map(id => JSON.stringify(slideCopy(slideOf(id), DEC14))).join(' ')
       + Object.values(ARCHETYPE_COPY).map(a => `${a.name} ${a.line}`).join(' ')
-      + JSON.stringify(QUIZ_COPY);
+      + JSON.stringify(QUIZ_COPY)
+      + oaCopy.join(' ')
+      + [0, 4, 5, 10, 15, 16, 40].map(referenceAgeLine).join(' ')
+      + OPENALEX_SOURCE;
     expect(text).not.toMatch(COMPARISON);
     expect(text).not.toMatch(CLICHES);
     expect(text).not.toMatch(EMOJI);
