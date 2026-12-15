@@ -4,6 +4,9 @@ import { SearchBar } from './SearchBar';
 import { ScholarSearchModal } from './ScholarSearchModal';
 import { NameSearchInput } from './NameSearchInput';
 import { ThemeToggle } from './ThemeToggle';
+import { openAuthDialog } from '../lib/openAuth';
+import { useAuth } from '../contexts/AuthContext';
+import { MONTHLY_FREE_LOOKUPS } from '../lib/constants';
 import { Logo } from './Logo';
 import { LandingSeoSections } from './LandingSeoSections';
 import { ExamplePortfolioCard } from './ExamplePortfolioCard';
@@ -54,6 +57,26 @@ function useScrollReveal() {
 }
 
 const EXAMPLE_PROFILE_URL = 'https://scholar.google.com/citations?user=NOSPtp8AAAAJ';
+
+/** Why an account is worth it, with the button right there. Hidden when signed in. */
+function AccountPitch() {
+  const { user } = useAuth();
+  if (user) return null;
+  return (
+    <div className="animate-fade-up animate-delay-350 mt-6 mx-auto max-w-xl rounded-xl border border-[#2d7d7d]/25 bg-white/70 dark:bg-slate-800/60 px-4 py-3 text-left flex flex-col sm:flex-row sm:items-center gap-3">
+      <p className="text-sm text-[#334155] dark:text-gray-300 flex-1">
+        <span className="font-semibold text-[#1e293b] dark:text-gray-100">Free account:</span> {MONTHLY_FREE_LOOKUPS} fresh lookups a month, your own link at scholarfolio.org/your-name, and you can correct your data.
+      </p>
+      <button
+        type="button"
+        onClick={() => openAuthDialog({ signUp: true, context: 'landing' })}
+        className="shrink-0 inline-flex items-center justify-center rounded-lg bg-[#2d7d7d] hover:bg-[#1f5c5c] px-4 py-2.5 min-h-[44px] text-sm font-semibold text-white transition-colors"
+      >
+        Create free account
+      </button>
+    </div>
+  );
+}
 
 export function LandingPage({ onSearch, loading, error, onNavigate, authControls }: LandingPageProps) {
   const [showScholarSearch, setShowScholarSearch] = useState(false);
@@ -214,6 +237,7 @@ export function LandingPage({ onSearch, loading, error, onNavigate, authControls
             </div>
           )}
 
+          <AccountPitch />
           <p className="animate-fade-up animate-delay-350 mt-3 text-xs text-[#94a3b8] dark:text-gray-500">
             Free and open source, no ads. A few fresh Google Scholar lookups without an account (they cost us an API call each); cached profiles, shared links and OpenAlex profiles are unlimited. Numbers are context, not verdict.
           </p>
