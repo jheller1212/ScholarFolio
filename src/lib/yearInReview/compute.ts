@@ -51,6 +51,67 @@ export interface YearInReview {
   highlights: string[];
   /** "Firsts" that are true this year, most notable first. Never comparisons. */
   firsts: Milestone[];
+  /** Whole years from the first indexed publication to `year`; null when the
+   *  first paper is this year (or later) or there is no dated paper. */
+  academicAge: number | null;
+  /** The oldest paper (at least EVERGREEN_MIN_AGE years old) that is still
+   *  cited: earliest year first, most citations within that year. */
+  evergreenPaper: Publication | null;
+  /** The co-author on the most of the researcher's papers, career-wide
+   *  (at least two shared papers). */
+  loyalCoAuthor: LoyalCoAuthor | null;
+}
+
+export interface LoyalCoAuthor {
+  name: string;
+  /** Papers shared with the researcher, all years up to the review year. */
+  papers: number;
+  /** Year of the first shared paper, when known. */
+  since: number | null;
+}
+
+/** Youngest a paper can be to count as "evergreen". */
+export const EVERGREEN_MIN_AGE = 5;
+
+/** Years since the first indexed paper, or null when that is not a story. */
+export function academicAgeOf(firstPublicationYear: number | null, year: number): number | null {
+  if (!firstPublicationYear || firstPublicationYear >= year) return null;
+  return year - firstPublicationYear;
+}
+
+/** Earliest still-cited paper at least EVERGREEN_MIN_AGE years before `year`. */
+export function findEvergreenPaper(pubs: Publication[], year: number): Publication | null {
+  let best: Publication | null = null;
+  for (const p of pubs) {
+    if (!(p.year > 1900) || p.year > year - EVERGREEN_MIN_AGE || !(p.citations > 0) || !p.title.trim()) continue;
+    if (!best || p.year < best.year || (p.year === best.year && p.citations > best.citations)) best = p;
+  }
+  return best;
+}
+
+/** Most frequent co-author across the researcher's papers up to `year`. */
+export function findLoyalCoAuthor(pubs: Publication[], owner: string, year: number): LoyalCoAuthor | null {
+  const people = new PersonIndex();
+  const counts: number[] = [];
+  const since: Array<number | null> = [];
+  for (const p of pubs) {
+    if (p.year > year) continue;
+    const seen = new Set<number>();
+    for (const n of coAuthorsOf(p.authors, owner)) {
+      const i = people.add(n);
+      if (seen.has(i)) continue;
+      seen.add(i);
+      counts[i] = (counts[i] ?? 0) + 1;
+      if (p.year > 1900) since[i] = since[i] ? Math.min(since[i] as number, p.year) : p.year;
+    }
+  }
+  let best = -1;
+  people.names.forEach((name, i) => {
+    const n = counts[i] ?? 0;
+    if (best < 0 || n > (counts[best] ?? 0) || (n === counts[best] && name.localeCompare(people.names[best], 'en') < 0)) best = i;
+  });
+  if (best < 0 || (counts[best] ?? 0) < 2) return null;
+  return { name: people.names[best], papers: counts[best], since: since[best] ?? null };
 }
 
 export interface CoAuthorThisYear {
@@ -270,6 +331,9 @@ export function computeYearInReview(author: Author, year: number = CURRENT_YEAR(
     citationSeries,
     highlights: [],
     firsts,
+    academicAge: academicAgeOf(firstPublicationYear, year),
+    evergreenPaper: findEvergreenPaper(pubs, year),
+    loyalCoAuthor: findLoyalCoAuthor(pubs, owner, year),
   };
   review.highlights = buildHighlights(review);
   return review;

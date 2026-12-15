@@ -3,7 +3,7 @@ import { Check, Copy, Download, Film, Link2, Loader2, RotateCcw, Search, Send, S
 import { buildCaption, CAPTION_TONES, type CaptionTone, type YearInReview } from '../../lib/yearInReview/compute';
 import { renderYearCardSvg, type CardTheme } from '../../lib/yearInReview/card';
 import { cardFileName, downloadBlob, embeddedFontCss, renderYearCardPng } from '../../lib/yearInReview/export';
-import { shareYearInReview, type SharePlatform } from '../../lib/yearInReview/share';
+import { canShareVideoFile, shareYearInReview, type SharePlatform } from '../../lib/yearInReview/share';
 import { yearInReviewLink, type CampaignSource } from '../../lib/yearInReview/links';
 import { HIDEABLE_SLIDES, serializeHidden, type StorySlide, type StorySlideId } from '../../lib/yearInReview/slides';
 import { SUMMARY_COPY } from '../../lib/yearInReview/storyCopy';
@@ -43,7 +43,7 @@ const PLATFORMS: Array<{ id: SharePlatform; label: string }> = [
   { id: 'threads', label: 'Threads' },
 ];
 
-type Busy = null | 'image' | 'video' | SharePlatform | 'native';
+type Busy = null | 'image' | 'video' | 'video-share' | SharePlatform | 'native';
 
 /** The closing slide: share first, then downloads, then the fine print. */
 export function StorySummary(props: StorySummaryProps) {
@@ -60,6 +60,7 @@ export function StorySummary(props: StorySummaryProps) {
   const [copied, setCopied] = useState<'caption' | 'names' | 'link' | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const canVideo = useMemo(() => canRecordVideo(), []);
+  const canShareVideo = useMemo(() => canShareVideoFile(), []);
   const canNativeShare = typeof navigator !== 'undefined' && 'share' in navigator && 'canShare' in navigator;
   const hideParam = serializeHidden(hidden);
   const knownVisitor = isOwner === false;
@@ -70,7 +71,8 @@ export function StorySummary(props: StorySummaryProps) {
     return () => { cancelled = true; abortRef.current?.abort(); };
   }, []);
 
-  useEffect(() => { onBusyChange?.(busy === 'video'); }, [busy, onBusyChange]);
+  const recording = busy === 'video' || busy === 'video-share';
+  useEffect(() => { onBusyChange?.(recording); }, [recording, onBusyChange]);
 
   const cardSrc = useMemo(() => {
     const svg = renderYearCardSvg(review, { format: 'story', sourceLabel, urlLabel, theme, fontCss });
@@ -169,6 +171,48 @@ export function StorySummary(props: StorySummaryProps) {
     }
   };
 
+  /**
+   * Record the story and hand the MP4 to the share sheet with the caption
+   * (which carries the link). Where the sheet takes no video files, or the
+   * browser only records WebM, save the video and copy the caption instead.
+   */
+  const shareVideo = async () => {
+    const controller = new AbortController();
+    abortRef.current = controller;
+    setBusy('video-share');
+    setProgress(0);
+    setError(null);
+    setNote(null);
+    const text = captionFor('generic');
+    try {
+      const { blob, format } = await recordStoryVideo({ review, slides, theme, urlLabel, sourceLabel, onProgress: setProgress, signal: controller.signal });
+      const name = videoFileName(review, format.ext);
+      const file = new File([blob], name, { type: `video/${format.ext}` });
+      const native = format.ext === 'mp4' && typeof navigator.canShare === 'function' && navigator.canShare({ files: [file] });
+      if (native) {
+        try {
+          await navigator.share({ files: [file], title: `My ${review.year} in research`, text });
+        } catch (e) {
+          if (e instanceof DOMException && e.name === 'AbortError') return;
+          throw e;
+        }
+      } else {
+        downloadBlob(blob, name);
+        let copiedCaption = false;
+        try { await navigator.clipboard.writeText(text); copiedCaption = true; } catch { /* clipboard blocked */ }
+        setNote(copiedCaption
+          ? 'Video saved and caption copied. Attach the video and paste the caption.'
+          : 'Video saved. Attach it to your post.');
+      }
+      trackEvent('year_in_review_share', { year: review.year, format: 'story', channel: 'video', surface: 'story', theme, tone, method: native ? 'native' : 'download', ext: format.ext });
+    } catch (e) {
+      if (!(e instanceof RecordingCancelled)) setError(e instanceof Error ? e.message : 'Could not share the video.');
+    } finally {
+      abortRef.current = null;
+      setBusy(null);
+    }
+  };
+
   const toggleHidden = (id: StorySlideId) => {
     onHiddenChange?.(hidden.includes(id) ? hidden.filter(h => h !== id) : [...hidden, id]);
   };
@@ -259,6 +303,13 @@ export function StorySummary(props: StorySummaryProps) {
 
         {!knownVisitor && unwrapButton}
 
+        {canVideo && (
+          <button type="button" onClick={shareVideo} disabled={disabled} className={`${ghost} w-full`}>
+            {busy === 'video-share' ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Share2 className="h-4 w-4" aria-hidden="true" />}
+            {canShareVideo ? 'Share video' : 'Save video and copy caption'}
+          </button>
+        )}
+
         <div className="grid grid-cols-2 gap-2 pt-1">
           {canVideo && (
             <button type="button" onClick={downloadVideo} disabled={disabled} className={ghost} aria-label="Download video">
@@ -272,7 +323,7 @@ export function StorySummary(props: StorySummaryProps) {
           </button>
         </div>
 
-        {busy === 'video' && (
+        {recording && (
           <div className="rounded-lg bg-black/30 p-3 text-white" role="status">
             <div className="flex items-center justify-between gap-2 text-xs">
               <span>Recording your video… {Math.round(progress * 100)}%</span>

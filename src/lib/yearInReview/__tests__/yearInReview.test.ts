@@ -1,6 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import type { Author, Publication } from '../../../types/scholar';
-import { computeYearInReview, buildCaption, availableReviewYears } from '../compute';
+import { computeYearInReview, buildCaption, availableReviewYears, academicAgeOf, findEvergreenPaper, findLoyalCoAuthor, EVERGREEN_MIN_AGE } from '../compute';
+import { academicAgeLine, evergreenLine, slideCopy } from '../storyCopy';
+import { buildAllStorySlides } from '../slides';
 import { renderYearCardSvg, wrapText, fitHighlight, CARD_SIZES } from '../card';
 
 const YEAR = new Date().getFullYear();
@@ -206,5 +208,91 @@ describe('caption layout', () => {
       expect(text.length).toBeLessThanOrEqual(platform === 'x' ? 280 : 300);
       expect(text).toContain('\n\n');
     }
+  });
+});
+
+describe('academic age, evergreen paper and most loyal co-author', () => {
+  it('counts whole years since the first paper, null when there is no story', () => {
+    expect(academicAgeOf(2014, 2026)).toBe(12);
+    expect(academicAgeOf(2025, 2026)).toBe(1);
+    expect(academicAgeOf(2026, 2026)).toBeNull();
+    expect(academicAgeOf(2027, 2026)).toBeNull();
+    expect(academicAgeOf(null, 2026)).toBeNull();
+    const r = computeYearInReview(author([pub({ year: YEAR - 9 }), pub({ year: YEAR })]), YEAR);
+    expect(r.academicAge).toBe(9);
+    expect(computeYearInReview(author([]), YEAR).academicAge).toBeNull();
+  });
+
+  it('gives every academic age a line, without emojis or AI phrasing', () => {
+    for (const y of [1, 3, 8, 15, 19, 25, 40]) {
+      expect(academicAgeLine(y)).toMatch(/^Your work/);
+      expect(academicAgeLine(y)).not.toMatch(/delve|journey|testament|[\u{1F300}-\u{1FAFF}]/iu);
+    }
+    expect(academicAgeLine(19)).toContain('vote');
+    expect(evergreenLine(25)).toContain('Older than');
+    expect(evergreenLine(6)).toContain('dataset');
+  });
+
+  it('finds the oldest still-cited paper, most cited within its year', () => {
+    const pubs = [
+      pub({ title: 'Older uncited', year: YEAR - 20, citations: 0 }),
+      pub({ title: 'Old small', year: YEAR - 12, citations: 4 }),
+      pub({ title: 'Old big', year: YEAR - 12, citations: 90 }),
+      pub({ title: 'Newer huge', year: YEAR - 6, citations: 900 }),
+      pub({ title: 'Too young', year: YEAR - 1, citations: 50 }),
+    ];
+    expect(findEvergreenPaper(pubs, YEAR)?.title).toBe('Old big');
+    expect(computeYearInReview(author(pubs), YEAR).evergreenPaper?.title).toBe('Old big');
+  });
+
+  it('has no evergreen paper when nothing old enough is cited', () => {
+    expect(findEvergreenPaper([], YEAR)).toBeNull();
+    expect(findEvergreenPaper([pub({ year: YEAR - EVERGREEN_MIN_AGE + 1, citations: 10 })], YEAR)).toBeNull();
+    expect(findEvergreenPaper([pub({ year: YEAR - 10, citations: 0 })], YEAR)).toBeNull();
+    expect(findEvergreenPaper([pub({ year: 0, citations: 10 })], YEAR)).toBeNull();
+    expect(findEvergreenPaper([pub({ year: YEAR - EVERGREEN_MIN_AGE, citations: 1 })], YEAR)?.citations).toBe(1);
+  });
+
+  it('finds the co-author on the most papers, merging spelling variants, owner excluded', () => {
+    const pubs = [
+      pub({ year: YEAR - 8, authors: ['Ada Lovelace', 'Charles Babbage'] }),
+      pub({ year: YEAR - 5, authors: ['A Lovelace', 'C Babbage', 'Mary Somerville'] }),
+      pub({ year: YEAR - 1, authors: ['Ada Lovelace', 'Charles Babbage', 'Charles Babbage'] }),
+      pub({ year: YEAR, authors: ['Ada Lovelace', 'Mary Somerville'] }),
+      pub({ year: YEAR + 1, authors: ['Ada Lovelace', 'Mary Somerville'] }),
+    ];
+    expect(findLoyalCoAuthor(pubs, 'Ada Lovelace', YEAR)).toEqual({ name: 'Charles Babbage', papers: 3, since: YEAR - 8 });
+    expect(computeYearInReview(author(pubs), YEAR).loyalCoAuthor?.name).toBe('Charles Babbage');
+  });
+
+  it('has no loyal co-author for solo work, a single shared paper or an empty profile', () => {
+    expect(findLoyalCoAuthor([], 'Ada Lovelace', YEAR)).toBeNull();
+    expect(findLoyalCoAuthor([pub({ authors: ['Ada Lovelace'] })], 'Ada Lovelace', YEAR)).toBeNull();
+    expect(findLoyalCoAuthor([pub({ authors: ['Ada Lovelace', 'Charles Babbage'] })], 'Ada Lovelace', YEAR)).toBeNull();
+    expect(findLoyalCoAuthor([pub({ authors: ['Ada Lovelace', '...', 'Unknown'] }), pub({ authors: ['Ada Lovelace', '...'] })], 'Ada Lovelace', YEAR)).toBeNull();
+  });
+
+  it('breaks loyal co-author ties alphabetically', () => {
+    const pubs = [
+      pub({ authors: ['Ada Lovelace', 'Mary Somerville', 'Charles Babbage'] }),
+      pub({ authors: ['Ada Lovelace', 'Charles Babbage', 'Mary Somerville'] }),
+    ];
+    expect(findLoyalCoAuthor(pubs, 'Ada Lovelace', YEAR)?.name).toBe('Charles Babbage');
+  });
+
+  it('turns the new fields into slides with data-driven copy', () => {
+    const pubs = [
+      pub({ title: 'Notes on the engine', year: YEAR - 22, citations: 77, venue: 'Taylor\'s Memoirs', authors: ['Ada Lovelace', 'Charles Babbage'] }),
+      pub({ year: YEAR, authors: ['Ada Lovelace', 'Charles Babbage'] }),
+    ];
+    const slides = buildAllStorySlides(computeYearInReview(author(pubs), YEAR));
+    const get = (id: string) => slides.find(s => s.id === id);
+    const age = get('academicAge');
+    const ever = get('evergreen');
+    const loyal = get('loyal');
+    if (!age || age.id !== 'academicAge' || !ever || ever.id !== 'evergreen' || !loyal || loyal.id !== 'loyal') throw new Error('missing slide');
+    expect(slideCopy(age)).toMatchObject({ pre: 'Your research turns', value: 22, post: `years old in ${YEAR}.`, note: `2 papers since ${YEAR - 22}.` });
+    expect(slideCopy(ever)).toMatchObject({ pre: `From ${YEAR - 22}, still cited:`, title: 'Notes on the engine', value: 77, sub: 'Older than some of the people citing it.' });
+    expect(slideCopy(loyal)).toMatchObject({ pre: 'You and Charles Babbage:', value: 2, post: 'papers together.', sub: `Since ${YEAR - 22}. Through every revise-and-resubmit.` });
   });
 });

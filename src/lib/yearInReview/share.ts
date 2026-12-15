@@ -133,3 +133,14 @@ export async function shareYearInReview(opts: ShareOptions): Promise<ShareResult
   else window.open(target, '_blank', 'noopener,noreferrer');
   return { method: 'composer', imageCopied, imageDownloaded };
 }
+
+
+/** Whether the share sheet here takes an MP4 file (most phones do, most desktops don't). */
+export function canShareVideoFile(): boolean {
+  if (typeof navigator === 'undefined' || typeof navigator.canShare !== 'function' || typeof navigator.share !== 'function' || typeof File === 'undefined') return false;
+  try {
+    return navigator.canShare({ files: [new File([], 'story.mp4', { type: 'video/mp4' })] });
+  } catch {
+    return false;
+  }
+}

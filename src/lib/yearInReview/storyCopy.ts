@@ -52,13 +52,33 @@ export const STORY_STEP_MS = 70;
 export const STAGE = { pre: 0, title: 3, number: 5, post: 10, sub: 15, note: 17, extra: 18 } as const;
 
 const MILESTONE_COPY: Record<Milestone, { post: string; sub: string }> = {
-  'first-paper': { post: 'Your first paper.', sub: 'Everyone starts somewhere. You started here.' },
-  'first-solo': { post: 'Your first solo paper.', sub: 'Just you, the data and Reviewer 2.' },
-  'first-citations': { post: 'Your first citations.', sub: 'Someone read it. Then cited it.' },
+  'first-paper': { post: 'Your first paper.', sub: 'Frame it. Nobody will judge.' },
+  'first-solo': { post: 'Your first solo paper.', sub: 'Just you, the data and Reviewer 2. You won.' },
+  'first-citations': { post: 'Your first citations.', sub: 'Someone read it. Possibly past the abstract.' },
 };
 
+const MOST_CITED_SUB = 'Some of them even cited the right paper.';
+
+/** A playful line for how long the researcher has been publishing. */
+export function academicAgeLine(years: number): string {
+  if (years <= 1) return 'Your work just turned one. It already has opinions about LaTeX.';
+  if (years <= 4) return 'Your work is old enough to walk, talk and ignore formatting guidelines.';
+  if (years <= 11) return "Your work is old enough for school. It still won't sit still.";
+  if (years <= 17) return 'Your work is a teenager. It has started questioning the literature.';
+  if (years <= 20) return 'Your work is old enough to vote. Hopefully for open access.';
+  if (years <= 29) return 'Your work is old enough to rent a car. One review is still pending.';
+  return 'Your work is old enough for a midlife crisis. It is handling it gracefully.';
+}
+
+/** The evergreen paper's joke, by age. */
+export function evergreenLine(age: number): string {
+  return age >= 20
+    ? 'Older than some of the people citing it.'
+    : 'Aging like a good dataset: still useful, still being reused.';
+}
+
 export const SUMMARY_COPY = {
-  title: (year: number) => `That was your ${year}.`,
+  title: (year: number) => `That's a wrap on ${year}.`,
   cta: 'Share your year',
   visitorCta: 'Unwrap your own year',
 };
@@ -100,7 +120,7 @@ export function growthLine(pct: number | null, partial: boolean): string | null 
   if (pct === null) return null;
   if (pct >= 3) return `Up ${pct}% on last year.`;
   if (pct > -3) return `About the same as last year${partial ? ', so far' : ''}.`;
-  return partial ? 'Fewer than last year, so far. Research has seasons.' : 'Fewer than last year. Research has seasons.';
+  return partial ? 'Fewer than last year, so far. Citations have seasons too.' : 'Fewer than last year. Citations have seasons too.';
 }
 
 function joinSentence(parts: Array<string | undefined | null>): string {
@@ -110,7 +130,7 @@ function joinSentence(parts: Array<string | undefined | null>): string {
 export function slideCopy(slide: Exclude<StorySlide, { id: 'summary' }>, today: Date = new Date()): SlideCopy {
   switch (slide.id) {
     case 'intro': {
-      const sub = 'Short and sweet. Like a good abstract.';
+      const sub = 'Shorter than your last methods section. Promise.';
       return {
         kicker: slide.name,
         pre: `${firstName(slide.name)}, your`,
@@ -139,25 +159,25 @@ export function slideCopy(slide: Exclude<StorySlide, { id: 'summary' }>, today: 
     }
     case 'published': {
       const post = `new ${plural(slide.count, 'paper', 'papers')}.`;
-      const sub = slide.count === 1 ? "Peer review didn't stop you." : "Peer review didn't stop you. Not once.";
+      const sub = slide.count === 1 ? 'It survived peer review. Reviewer 2 has been informed.' : 'Every one of them survived Reviewer 2. Show-off.';
       const note = slide.topVenue ? `Most often in ${slide.topVenue}.` : undefined;
       return {
         kicker: `Publications · ${slide.year}`,
-        pre: 'You shipped',
+        pre: 'Out of "under review":',
         value: slide.count,
         countUp: true,
         valueSize: 'huge',
         post,
         sub,
         note,
-        sentence: joinSentence([`You shipped ${fmt(slide.count)} ${post}`, sub, note]),
+        sentence: joinSentence([`Out of "under review": ${fmt(slide.count)} ${post}`, sub, note]),
       };
     }
     case 'total': {
       const post = slide.since
         ? `${plural(slide.total, 'paper', 'papers')} since ${slide.since}.`
         : `${plural(slide.total, 'paper', 'papers')}, all-time.`;
-      const sub = "Who's counting? (We are.)";
+      const sub = "Who's counting? Your CV is.";
       return {
         kicker: 'Career',
         pre: "That's",
@@ -175,7 +195,7 @@ export function slideCopy(slide: Exclude<StorySlide, { id: 'summary' }>, today: 
       const note = growthLine(slide.growthPct, slide.partial) ?? undefined;
       return {
         kicker: `Citations · ${slide.year}`,
-        pre: 'Count them:',
+        pre: 'Brace yourself:',
         value: slide.count,
         countUp: true,
         valueSize: 'huge',
@@ -190,18 +210,19 @@ export function slideCopy(slide: Exclude<StorySlide, { id: 'summary' }>, today: 
       const post = `${plural(slide.citations, 'time', 'times')}.`;
       return {
         kicker: slide.venue || `Most cited · ${slide.year}`,
-        pre: `Your ${slide.year} hit:`,
+        pre: `Your ${slide.year} crowd-pleaser:`,
         title: slide.title,
         value: slide.citations,
         countUp: true,
         valueSize: 'large',
         valuePrefix: 'cited',
         post,
-        sentence: `Your ${slide.year} hit: ${slide.title}, cited ${fmt(slide.citations)} ${post}`,
+        sub: MOST_CITED_SUB,
+        sentence: `Your ${slide.year} crowd-pleaser: ${slide.title}, cited ${fmt(slide.citations)} ${post} ${MOST_CITED_SUB}`,
       };
     }
     case 'coauthors': {
-      const pre = 'You worked with';
+      const pre = 'You shared bylines with';
       const post = `${plural(slide.count, 'co-author', 'co-authors')} this year.`;
       const firstTime = slide.newCount > 0
         ? slide.newCount === slide.count && slide.count > 1
@@ -209,7 +230,7 @@ export function slideCopy(slide: Exclude<StorySlide, { id: 'summary' }>, today: 
           : slide.count === 1 ? 'For the first time, too.' : `${fmt(slide.newCount)} of them for the first time.`
         : undefined;
       const people = slide.people.length ? slide.people : undefined;
-      const sub = firstTime ? `${firstTime} Say hi!` : people ? 'Say hi to the team:' : 'Science is a team sport.';
+      const sub = firstTime ? `${firstTime} Welcome to the author list.` : people ? 'The author list, in person:' : 'Science is a team sport. Someone still formats the references.';
       const listed = people ? `${people.map(p => p.name).join(', ')}${slide.more ? ` and ${fmt(slide.more)} more` : ''}.` : undefined;
       return {
         kicker: `Collaboration · ${slide.year}`,
@@ -226,7 +247,7 @@ export function slideCopy(slide: Exclude<StorySlide, { id: 'summary' }>, today: 
     }
     case 'network': {
       const pre = `Your ${slide.year} network.`;
-      const sub = 'Every line is a shared paper.';
+      const sub = 'Every line is a shared paper. And at least one very long email thread.';
       const hidden = slide.network.hiddenCount;
       const note = hidden > 0 ? `Showing ${fmt(slide.count - hidden)} of ${fmt(slide.count)} co-authors, most shared papers first.` : undefined;
       const fresh = slide.network.nodes.some(n => n.firstTime);
@@ -243,7 +264,7 @@ export function slideCopy(slide: Exclude<StorySlide, { id: 'summary' }>, today: 
       };
     }
     case 'career': {
-      const sub = 'Context, not verdict.';
+      const sub = 'Context, not verdict. Reviewer 2 may disagree.';
       if (slide.totalCitations > 0) {
         const post = `${plural(slide.totalCitations, 'citation', 'citations')}.`;
         const stat = slide.hIndex > 0 ? { value: slide.hIndex, label: 'h-index' } : undefined;
@@ -267,6 +288,54 @@ export function slideCopy(slide: Exclude<StorySlide, { id: 'summary' }>, today: 
         valueSize: 'huge',
         sub,
         sentence: `All-time h-index: ${fmt(slide.hIndex)}. ${sub}`,
+      };
+    }
+    case 'academicAge': {
+      const post = `${plural(slide.years, 'year', 'years')} old in ${slide.year}.`;
+      const sub = academicAgeLine(slide.years);
+      const note = slide.total > 0 ? `${fmt(slide.total)} ${plural(slide.total, 'paper', 'papers')} since ${slide.since}.` : `First paper: ${slide.since}.`;
+      return {
+        kicker: 'Academic age',
+        pre: 'Your research turns',
+        value: slide.years,
+        countUp: true,
+        valueSize: 'huge',
+        post,
+        sub,
+        note,
+        sentence: joinSentence([`Your research turns ${fmt(slide.years)} ${post}`, sub, note]),
+      };
+    }
+    case 'evergreen': {
+      const pre = `From ${slide.paperYear}, still cited:`;
+      const post = `${plural(slide.citations, 'time', 'times')}, and counting.`;
+      const sub = evergreenLine(slide.age);
+      return {
+        kicker: slide.venue || `Evergreen · ${slide.paperYear}`,
+        pre,
+        title: slide.title,
+        value: slide.citations,
+        countUp: true,
+        valueSize: 'large',
+        valuePrefix: 'cited',
+        post,
+        sub,
+        sentence: joinSentence([`${pre} ${slide.title}, cited ${fmt(slide.citations)} ${post}`, sub]),
+      };
+    }
+    case 'loyal': {
+      const pre = `You and ${slide.name}:`;
+      const post = `${plural(slide.papers, 'paper', 'papers')} together.`;
+      const sub = slide.since ? `Since ${slide.since}. Through every revise-and-resubmit.` : 'Through every revise-and-resubmit.';
+      return {
+        kicker: 'Most loyal co-author',
+        pre,
+        value: slide.papers,
+        countUp: true,
+        valueSize: 'huge',
+        post,
+        sub,
+        sentence: joinSentence([`${pre} ${fmt(slide.papers)} ${post}`, sub]),
       };
     }
   }
