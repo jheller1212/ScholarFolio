@@ -1,4 +1,5 @@
-import type { Milestone } from './compute';
+import type { CoAuthorThisYear, Milestone } from './compute';
+import type { NetworkLayout } from './network';
 import { firstName, fmt, plural, type StorySlide } from './slides';
 
 /**
@@ -33,7 +34,12 @@ export interface SlideCopy {
   sub?: string;
   /** A factual extra (venue, change on last year). */
   note?: string;
-  names?: string[];
+  /** Co-authors listed as a name cloud; first-timers get a "new" tag. */
+  people?: CoAuthorThisYear[];
+  /** People beyond the listed ones ("+N more"). */
+  more?: number;
+  /** The network drawing (network slide). */
+  network?: NetworkLayout;
   /** Secondary stat shown under the number (career h-index). */
   stat?: StoryStat;
   series?: Array<{ year: number; citations: number }>;
@@ -195,22 +201,45 @@ export function slideCopy(slide: Exclude<StorySlide, { id: 'summary' }>, today: 
       };
     }
     case 'coauthors': {
-      const pre = slide.firstTime && slide.count === 1 ? 'You made' : 'You teamed up with';
-      const post = slide.firstTime
-        ? slide.count === 1 ? 'new co-author friend.' : 'new co-authors.'
-        : `${plural(slide.count, 'co-author', 'co-authors')} this year.`;
-      const sub = slide.firstTime ? (slide.count === 1 ? 'Say hi:' : 'Say hi to:') : 'Science is a team sport.';
-      const names = slide.names.length ? slide.names : undefined;
+      const pre = 'You worked with';
+      const post = `${plural(slide.count, 'co-author', 'co-authors')} this year.`;
+      const firstTime = slide.newCount > 0
+        ? slide.newCount === slide.count && slide.count > 1
+          ? `All ${fmt(slide.newCount)} of them for the first time.`
+          : slide.count === 1 ? 'For the first time, too.' : `${fmt(slide.newCount)} of them for the first time.`
+        : undefined;
+      const people = slide.people.length ? slide.people : undefined;
+      const sub = firstTime ? `${firstTime} Say hi!` : people ? 'Say hi to the team:' : 'Science is a team sport.';
+      const listed = people ? `${people.map(p => p.name).join(', ')}${slide.more ? ` and ${fmt(slide.more)} more` : ''}.` : undefined;
       return {
         kicker: `Collaboration · ${slide.year}`,
         pre,
         value: slide.count,
         countUp: true,
-        valueSize: 'huge',
+        valueSize: 'large',
         post,
-        sub: names || !slide.firstTime ? sub : undefined,
-        names,
-        sentence: joinSentence([`${pre} ${fmt(slide.count)} ${post}`, names ? `${sub} ${names.join(', ')}.` : slide.firstTime ? undefined : sub]),
+        sub,
+        people,
+        more: slide.more || undefined,
+        sentence: joinSentence([`${pre} ${fmt(slide.count)} ${post}`, sub, listed]),
+      };
+    }
+    case 'network': {
+      const pre = `Your ${slide.year} network.`;
+      const sub = 'Every line is a shared paper.';
+      const hidden = slide.network.hiddenCount;
+      const note = hidden > 0 ? `Showing ${fmt(slide.count - hidden)} of ${fmt(slide.count)} co-authors, most shared papers first.` : undefined;
+      const fresh = slide.network.nodes.some(n => n.firstTime);
+      return {
+        kicker: `Network · ${slide.year}`,
+        pre,
+        value: null,
+        countUp: false,
+        valueSize: 'large',
+        sub,
+        note: note ?? (fresh ? 'Highlighted: first-time co-authors.' : undefined),
+        network: slide.network,
+        sentence: joinSentence([pre, `You in the middle, ${fmt(slide.count)} co-authors around you.`, sub, note]),
       };
     }
     case 'career': {
@@ -260,4 +289,29 @@ export function bigNumberCqw(text: string, size: SlideCopy['valueSize'] = 'huge'
   for (const ch of text) em += /[,.]/.test(ch) ? 0.3 : 0.64; // DM Sans bold digits, measured with headroom
   em -= 0.055 * text.length; // tight tracking
   return Math.round(Math.min(cap, available / Math.max(em, 0.1)) * 10) / 10;
+}
+
+/**
+ * Font size of a paper title in cqw, stepped down by length so the whole
+ * title fits the slide (and the video frame, which uses the same units).
+ * Titles over MAX_TITLE_CHARS are cut before they get here.
+ */
+export function titleCqw(title: string): number {
+  const n = title.length;
+  if (n <= 50) return 7.4;
+  if (n <= 80) return 6.6;
+  if (n <= 120) return 5.8;
+  if (n <= 170) return 5.1;
+  if (n <= 230) return 4.6;
+  return 4.2;
+}
+
+/** Name-cloud font size in cqw: smaller as the list grows. */
+export function nameCloudCqw(count: number): number {
+  if (count <= 3) return 5.6;
+  if (count <= 6) return 5;
+  if (count <= 10) return 4.4;
+  if (count <= 16) return 3.9;
+  if (count <= 24) return 3.4;
+  return 3.1;
 }

@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import { buildCaption, buildToneCaption, type YearInReview } from '../compute';
+import { buildCaption, buildToneCaption, displayTitle, MAX_TITLE_CHARS, type YearInReview } from '../compute';
 import { applyHidden, buildStorySlides, exampleReview, firstName, maskReview, parseHidden, serializeHidden, type StorySlide } from '../slides';
-import { bigNumberCqw, growthLine, rateLine, slideCopy } from '../storyCopy';
+import { bigNumberCqw, growthLine, rateLine, slideCopy, titleCqw } from '../storyCopy';
 import {
   buildTimeline,
   countUpValue,
@@ -29,7 +29,7 @@ const DEC14 = new Date(2026, 11, 14);
 
 describe('buildStorySlides', () => {
   it('includes every slide when all data is present, intro first and summary last', () => {
-    expect(ids(review())).toEqual(['intro', 'published', 'total', 'citations', 'mostCited', 'coauthors', 'career', 'summary']);
+    expect(ids(review())).toEqual(['intro', 'published', 'total', 'citations', 'mostCited', 'coauthors', 'network', 'career', 'summary']);
   });
 
   it('skips slides whose data is missing or zero instead of showing 0', () => {
@@ -45,6 +45,8 @@ describe('buildStorySlides', () => {
       mostCitedThisYear: null,
       newCoAuthors: [],
       coAuthorsThisYear: 0,
+      coAuthors: [],
+      coAuthorPapers: [],
       totalCitations: 0,
       hIndex: 0,
     });
@@ -58,12 +60,51 @@ describe('buildStorySlides', () => {
     expect(ids(r)).not.toContain('mostCited');
   });
 
-  it('falls back to all co-authors when there are no first-time ones, with no names', () => {
-    expect(slideOf(review({ newCoAuthors: [], coAuthorsThisYear: 5 }), 'coauthors')).toMatchObject({ count: 5, firstTime: false, names: [] });
+  it('lists every co-author this year, first-timers marked, not only the new ones', () => {
+    const slide = slideOf(review(), 'coauthors');
+    expect(slide).toMatchObject({ count: 7, newCount: 3, more: 0 });
+    if (slide.id !== 'coauthors') throw new Error('expected the co-author slide');
+    expect(slide.people.map(p => p.name)).toEqual(['M. Okafor', 'J. de Vries', 'K. Brandt', 'L. Jansen', 'P. Moreau', 'R. Silva', 'S. Tanaka']);
+    expect(slide.people.filter(p => p.firstTime).map(p => p.name)).toEqual(['M. Okafor', 'L. Jansen', 'S. Tanaka']);
   });
 
-  it('shows at most three first-time co-author names', () => {
-    expect(slideOf(review({ newCoAuthors: ['A', 'B', 'C', 'D'] }), 'coauthors')).toMatchObject({ count: 4, names: ['A', 'B', 'C'] });
+  it('shows the top 30 co-authors and "+N more" beyond that', () => {
+    const many = Array.from({ length: 41 }, (_, i) => ({ name: `Person ${String(i).padStart(2, '0')}`, papers: 41 - i, firstTime: i % 5 === 0 }));
+    const slide = slideOf(review({ coAuthors: many, coAuthorsThisYear: 41, newCoAuthors: many.filter(m => m.firstTime).map(m => m.name), coAuthorPapers: [many.map((_, i) => i)] }), 'coauthors');
+    if (slide.id !== 'coauthors') throw new Error('expected the co-author slide');
+    expect(slide.people).toHaveLength(30);
+    expect(slide.people[0].name).toBe('Person 00');
+    expect(slide.more).toBe(11);
+    expect(slideCopy(slide, DEC14).sentence).toContain('and 11 more');
+  });
+
+  it('adds the network slide only with two or more co-authors', () => {
+    expect(ids(review())).toContain('network');
+    const one = review({ coAuthors: [{ name: 'M. Okafor', papers: 1, firstTime: true }], coAuthorsThisYear: 1, newCoAuthors: ['M. Okafor'], coAuthorPapers: [[0]] });
+    expect(ids(one)).toContain('coauthors');
+    expect(ids(one)).not.toContain('network');
+  });
+
+  it('shows a long most-cited title in full and steps its font down', () => {
+    const title = 'Using customized, conversational AI agents in leadership and management research: Benefits, practical illustrations, and best practices';
+    const base = exampleReview(2026).mostCitedThisYear;
+    const r = review({ mostCitedThisYear: base ? { ...base, title } : null });
+    const c = slideCopy(slideOf(r, 'mostCited'), DEC14);
+    expect(c.title).toBe(title);
+    expect(titleCqw(title)).toBeLessThan(titleCqw('A short title'));
+    const t250 = `${'Word '.repeat(50)}`.trim();
+    expect(t250.length).toBeGreaterThanOrEqual(249);
+    expect(slideCopy(slideOf(review({ mostCitedThisYear: base ? { ...base, title: t250 } : null }), 'mostCited'), DEC14).title).toBe(t250);
+    expect(titleCqw(t250)).toBeLessThanOrEqual(4.6);
+  });
+
+  it('truncates only extreme titles (over 300 characters), at a word, with an ellipsis', () => {
+    const t = 'Long '.repeat(80).trim();
+    const shown = displayTitle(t);
+    expect(shown.length).toBeLessThanOrEqual(MAX_TITLE_CHARS);
+    expect(shown.endsWith('…')).toBe(true);
+    expect(shown).not.toMatch(/Lon…$/);
+    expect(displayTitle('x'.repeat(300))).toBe('x'.repeat(300));
   });
 
   it('adds one milestone badge right after the intro', () => {
@@ -85,10 +126,24 @@ describe('story copy', () => {
   });
 
   it('handles singulars', () => {
-    const r = review({ publicationsThisYear: 1, newCoAuthors: ['M. Okafor'] });
+    const r = review({ publicationsThisYear: 1, newCoAuthors: ['M. Okafor'], coAuthors: [{ name: 'M. Okafor', papers: 1, firstTime: true }], coAuthorsThisYear: 1, coAuthorPapers: [[0]] });
     expect(slideCopy(slideOf(r, 'published'), DEC14).post).toBe('new paper.');
-    expect(slideCopy(slideOf(r, 'coauthors'), DEC14)).toMatchObject({ pre: 'You made', value: 1, post: 'new co-author friend.' });
-    expect(slideCopy(slideOf(review(), 'coauthors'), DEC14)).toMatchObject({ pre: 'You teamed up with', post: 'new co-authors.' });
+    expect(slideCopy(slideOf(r, 'coauthors'), DEC14)).toMatchObject({ pre: 'You worked with', value: 1, post: 'co-author this year.' });
+  });
+
+  it('says how many co-authors there were and how many were new', () => {
+    expect(slideCopy(slideOf(review(), 'coauthors'), DEC14)).toMatchObject({
+      pre: 'You worked with', value: 7, post: 'co-authors this year.', sub: '3 of them for the first time. Say hi!',
+    });
+    const none = review({ newCoAuthors: [], coAuthors: exampleReview(2026).coAuthors.map(c => ({ ...c, firstTime: false })) });
+    expect(slideCopy(slideOf(none, 'coauthors'), DEC14).sub).toBe('Say hi to the team:');
+  });
+
+  it('describes the network without ranking anyone', () => {
+    const c = slideCopy(slideOf(review(), 'network'), DEC14);
+    expect(c).toMatchObject({ pre: 'Your 2026 network.', value: null });
+    expect(c.network?.nodes).toHaveLength(8);
+    expect(JSON.stringify(c)).not.toMatch(/rank|top \d|more than|percentile|—/i);
   });
 
   it('turns citations into a per-day rate, "so far" while the year runs, Christmas only once it happened', () => {
@@ -134,7 +189,7 @@ describe('hidden slides', () => {
 
   it('drops hidden slides from the story but never the intro or summary', () => {
     expect(applyHidden(buildStorySlides(review()), ['citations', 'career']).map(x => x.id))
-      .toEqual(['intro', 'published', 'total', 'mostCited', 'coauthors', 'summary']);
+      .toEqual(['intro', 'published', 'total', 'mostCited', 'coauthors', 'network', 'summary']);
   });
 
   it('removes hidden facts from the card highlights and citations from its stats', () => {
@@ -182,7 +237,10 @@ describe('firstName', () => {
 
 describe('timing: hard 30 s cap', () => {
   const maxSlides = buildStorySlides(review({ firsts: ['first-paper'] }));
-  it('the maximum slide set has nine slides', () => expect(maxSlides).toHaveLength(9));
+  it('the maximum slide set has ten slides, network included', () => {
+    expect(maxSlides).toHaveLength(10);
+    expect(maxSlides.map(x => x.id)).toContain('network');
+  });
 
   it('keeps the on-screen story, outro included, within 30 s', () => {
     for (let n = 1; n <= 12; n++) {
@@ -199,14 +257,14 @@ describe('timing: hard 30 s cap', () => {
     const last = tl.entries[tl.entries.length - 1];
     expect(last.duration).toBe(tl.entries[0].duration + VIDEO_SUMMARY_BONUS_MS);
     expect(last.start + last.duration).toBe(tl.totalMs);
-    for (let n = 1; n <= 9; n++) expect(videoSlideMs(n) * n + VIDEO_SUMMARY_BONUS_MS).toBeLessThanOrEqual(30000);
+    for (let n = 1; n <= 10; n++) expect(videoSlideMs(n) * n + VIDEO_SUMMARY_BONUS_MS).toBeLessThanOrEqual(30000);
   });
 
   it('finds the slide on screen at a time', () => {
     const tl = buildTimeline(buildStorySlides(review()), 1000);
     expect(slideAt(tl, 0)).toEqual({ index: 0, local: 0 });
     expect(slideAt(tl, 1500)).toEqual({ index: 1, local: 500 });
-    expect(slideAt(tl, 999999).index).toBe(7);
+    expect(slideAt(tl, 999999).index).toBe(8);
   });
 });
 

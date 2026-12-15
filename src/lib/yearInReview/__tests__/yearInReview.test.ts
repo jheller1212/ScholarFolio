@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import type { Author, Publication } from '../../../types/scholar';
 import { computeYearInReview, buildCaption, availableReviewYears } from '../compute';
-import { renderYearCardSvg, wrapText, CARD_SIZES } from '../card';
+import { renderYearCardSvg, wrapText, fitHighlight, CARD_SIZES } from '../card';
 
 const YEAR = new Date().getFullYear();
 
@@ -23,7 +23,7 @@ function author(pubs: Publication[], graph: Record<string, number> = {}): Author
 
 describe('computeYearInReview', () => {
   const pubs = [
-    pub({ title: 'Old paper', year: YEAR - 2, authors: ['Ada Lovelace', 'Charles Babbage'], citations: 50 }),
+    pub({ title: 'Old paper', year: YEAR - 2, authors: ['Ada Lovelace', 'Charles Babbage'], venue: 'Journal of Engines 12 (3), 45-67, ' + (YEAR - 2), citations: 50 }),
     pub({ title: 'New paper one', year: YEAR, authors: ['Ada Lovelace', 'Charles Babbage', 'Mary Somerville'], venue: 'Journal of Engines', citations: 3 }),
     pub({ title: 'New paper two', year: YEAR, authors: ['Ada Lovelace', 'Luigi Menabrea'], venue: 'Journal of Engines 37 (3), 101952, ' + YEAR, citations: 9 }),
   ];
@@ -66,6 +66,48 @@ describe('computeYearInReview', () => {
   });
 });
 
+describe('first-time co-authors', () => {
+  const lq = ['M Becker', 'D De Jong', 'R Briker', 'K Mennens', 'J Heller', 'D Mahr', 'D Grewal'];
+  const heller = (pubs: Publication[]): Author => ({ ...author(pubs), name: 'Jonas Heller' });
+  const r = computeYearInReview(heller([
+    pub({ title: 'Using customized, conversational AI agents in leadership and management research: Benefits, practical illustrations, and best practices', year: YEAR, authors: lq, venue: 'The Leadership Quarterly 37 (1), 101920, ' + YEAR, citations: 4 }),
+    pub({ title: 'Introducing ResearchChatAI', year: YEAR - 1, authors: lq, venue: 'Open-Source Tool to Build Conversational Ai Agents for Management and …, ' + (YEAR - 1) }),
+    pub({ title: 'Earlier journal paper', year: YEAR - 1, authors: ['J Heller', 'D Mahr'], venue: 'Journal of Service Research 28 (4), 614-633, ' + (YEAR - 1) }),
+    pub({ title: 'Pension working paper', year: YEAR - 2, authors: ['J Heller', 'M van der Werf'], venue: 'Netspar, Network for Studies on Pensions, Aging and Retirement, ' + (YEAR - 2) }),
+    pub({ title: 'Pension paper', year: YEAR, authors: ['J Heller', 'M van der Werf'], venue: 'Journal of Pension Economics 25 (2), 1-20, ' + YEAR }),
+  ]), YEAR);
+
+  it('ignores earlier preprints and working papers when deciding who is new', () => {
+    expect(r.newCoAuthors).toEqual(expect.arrayContaining(['K Mennens', 'D Grewal', 'M Becker', 'D De Jong', 'R Briker', 'M van der Werf']));
+    expect(r.newCoAuthors).not.toContain('D Mahr');
+  });
+
+  it('lists every co-author this year once, owner excluded, with shared paper counts', () => {
+    expect(r.coAuthorsThisYear).toBe(7);
+    expect(r.coAuthors.map(c => c.name)).not.toContain('J Heller');
+    expect(r.coAuthors.find(c => c.name === 'D Mahr')).toMatchObject({ papers: 1, firstTime: false });
+    expect(r.coAuthorPapers).toHaveLength(2);
+  });
+
+  it('drops truncation markers and Unknown, and merges spelling variants', () => {
+    const v = computeYearInReview(author([
+      pub({ year: YEAR, authors: ['Ada Lovelace', 'Mary Somerville', '...', 'Unknown'] }),
+      pub({ year: YEAR, authors: ['A Lovelace', 'M. Somerville', 'Charles Babbage'] }),
+    ]), YEAR);
+    expect(v.coAuthors.map(c => [c.name, c.papers])).toEqual([['Mary Somerville', 2], ['Charles Babbage', 1]]);
+    expect(v.coAuthorPapers).toEqual([[0], [0, 1]]);
+  });
+
+  it('names a few co-authors and the count in the card highlights', () => {
+    const line = r.highlights.find(h => h.includes('co-authors'));
+    expect(line).toMatch(/^7 co-authors in \d{4}, including .+ and .+ \(6 for the first time\)$/);
+  });
+
+  it('keeps the full most-cited title in the highlights', () => {
+    expect(r.highlights.join(' ')).toContain('Benefits, practical illustrations, and best practices');
+  });
+});
+
 describe('buildCaption', () => {
   const r = computeYearInReview(author([
     pub({ title: 'A very long title that goes on and on about computational engines and their applications', year: YEAR, citations: 12 }),
@@ -105,6 +147,29 @@ describe('renderYearCardSvg', () => {
   it('embeds font css when given', () => {
     const svg = renderYearCardSvg(r, { format: 'square', sourceLabel: 's', urlLabel: 'u', fontCss: '@font-face{font-family:X}' });
     expect(svg).toContain('<style>@font-face{font-family:X}</style>');
+  });
+});
+
+describe('card highlights with a long title', () => {
+  const title = 'Using customized, conversational AI agents in leadership and management research: Benefits, practical illustrations, and best practices';
+  it('fits the whole title by stepping the font down instead of cutting it', () => {
+    const line = `Most cited ${YEAR} paper: "${title}" (12 citations)`;
+    const fit = fitHighlight(line, 860, 26, 400);
+    expect(fit).not.toBeNull();
+    expect(fit?.lines.join(' ')).toBe(line);
+    expect(fit?.lines.join(' ')).not.toContain('…');
+    expect(fit?.size).toBeLessThan(26);
+    const long = `Most cited ${YEAR} paper: "${'Word '.repeat(50).trim()}" (3 citations)`;
+    expect(fitHighlight(long, 860, 26, 400)?.lines.join(' ')).toBe(long);
+  });
+  it.each(['square', 'landscape', 'story'] as const)('shows the title unclipped on the %s story-theme card', format => {
+    const r = computeYearInReview(author([pub({ title, year: YEAR, citations: 12, authors: ['Ada Lovelace', 'Mary Somerville'] })], { [String(YEAR)]: 20 }), YEAR);
+    const svg = renderYearCardSvg(r, { format, sourceLabel: 's', urlLabel: 'u' });
+    if (format === 'story') {
+      const text = [...svg.matchAll(/>([^<]*)<\/text>/g)].map(m => m[1]).join(' ');
+      expect(text).toContain('best practices');
+    }
+    expect(svg).not.toMatch(/conversational AI agents[^<]*…/);
   });
 });
 

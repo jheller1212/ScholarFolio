@@ -1,5 +1,6 @@
 import { venueDisplayName } from '../../utils/venue';
-import { buildHighlights, type Milestone, type YearInReview } from './compute';
+import { buildHighlights, displayTitle, type CoAuthorThisYear, type Milestone, type YearInReview } from './compute';
+import { buildNetwork, type NetworkLayout } from './network';
 
 /**
  * The "unwrapped" story: the year in review as a sequence of full-screen
@@ -17,11 +18,15 @@ export type StorySlide =
   | { id: 'total'; total: number; since: number | null }
   | { id: 'citations'; year: number; count: number; partial: boolean; growthPct: number | null; lastYearCount: number | null; series: Array<{ year: number; citations: number }> }
   | { id: 'mostCited'; year: number; title: string; venue: string; citations: number }
-  | { id: 'coauthors'; year: number; count: number; firstTime: boolean; names: string[] }
+  | { id: 'coauthors'; year: number; count: number; newCount: number; people: CoAuthorThisYear[]; more: number }
+  | { id: 'network'; year: number; owner: string; count: number; network: NetworkLayout }
   | { id: 'career'; totalCitations: number; hIndex: number }
   | { id: 'summary'; year: number };
 
 export type StorySlideId = StorySlide['id'];
+
+/** Most names the co-author slide lists; the rest become "+N more". */
+export const MAX_COAUTHOR_NAMES = 30;
 
 export function fmt(n: number): string {
   return n.toLocaleString('en-US');
@@ -67,15 +72,24 @@ export function buildStorySlides(r: YearInReview): StorySlide[] {
     slides.push({
       id: 'mostCited',
       year: r.year,
-      title: r.mostCitedThisYear.title.trim(),
+      title: displayTitle(r.mostCitedThisYear.title),
       venue: venueDisplayName(r.mostCitedThisYear.venue ?? ''),
       citations: r.mostCitedThisYear.citations,
     });
   }
-  if (r.newCoAuthors.length > 0) {
-    slides.push({ id: 'coauthors', year: r.year, count: r.newCoAuthors.length, firstTime: true, names: r.newCoAuthors.slice(0, 3) });
-  } else if (r.coAuthorsThisYear > 0) {
-    slides.push({ id: 'coauthors', year: r.year, count: r.coAuthorsThisYear, firstTime: false, names: [] });
+  if (r.coAuthorsThisYear > 0) {
+    const people = r.coAuthors.slice(0, MAX_COAUTHOR_NAMES);
+    slides.push({
+      id: 'coauthors',
+      year: r.year,
+      count: r.coAuthorsThisYear,
+      newCount: r.newCoAuthors.length,
+      people,
+      more: Math.max(0, r.coAuthorsThisYear - people.length),
+    });
+  }
+  if (r.coAuthors.length >= 2) {
+    slides.push({ id: 'network', year: r.year, owner: r.name, count: r.coAuthors.length, network: buildNetwork(r.name, r.coAuthors, r.coAuthorPapers) });
   }
   if (r.totalCitations > 0 || r.hIndex > 0) {
     slides.push({ id: 'career', totalCitations: r.totalCitations, hIndex: r.hIndex });
@@ -102,6 +116,16 @@ export function exampleReview(year: number = new Date().getFullYear()): YearInRe
     citationGrowthPct: -8,
     newCoAuthors: ['M. Okafor', 'L. Jansen', 'S. Tanaka'],
     coAuthorsThisYear: 7,
+    coAuthors: [
+      { name: 'M. Okafor', papers: 3, firstTime: true },
+      { name: 'J. de Vries', papers: 2, firstTime: false },
+      { name: 'K. Brandt', papers: 2, firstTime: false },
+      { name: 'L. Jansen', papers: 1, firstTime: true },
+      { name: 'P. Moreau', papers: 1, firstTime: false },
+      { name: 'R. Silva', papers: 1, firstTime: false },
+      { name: 'S. Tanaka', papers: 1, firstTime: true },
+    ],
+    coAuthorPapers: [[0, 1], [0, 2, 3], [0, 1, 2], [4, 5, 6]],
     mostCitedThisYear: {
       title: 'When nudges travel: a field experiment on default effects across markets',
       authors: ['A. Researcher', 'M. Okafor'],
@@ -118,7 +142,7 @@ export function exampleReview(year: number = new Date().getFullYear()): YearInRe
     highlights: [
       `4 new publications in ${year}, including work in Journal of Consumer Research`,
       `196 citations received in ${year} so far`,
-      '3 first-time co-authors, such as M. Okafor and L. Jansen',
+      `7 co-authors in ${year}, including M. Okafor, J. de Vries and K. Brandt (3 for the first time)`,
     ],
     firsts: [],
   };
@@ -132,6 +156,7 @@ export const HIDEABLE_SLIDES: Array<{ id: StorySlideId; label: string }> = [
   { id: 'citations', label: 'Citations this year' },
   { id: 'mostCited', label: 'Most cited paper' },
   { id: 'coauthors', label: 'Co-authors' },
+  { id: 'network', label: 'Network' },
   { id: 'career', label: 'All-time numbers' },
 ];
 const HIDEABLE_IDS = new Set<string>(HIDEABLE_SLIDES.map(h => h.id));
@@ -177,6 +202,8 @@ export function maskReview(r: YearInReview, hidden: StorySlideId[]): YearInRevie
     mostCitedThisYear: has('mostCited') ? null : r.mostCitedThisYear,
     newCoAuthors: has('coauthors') ? [] : r.newCoAuthors,
     coAuthorsThisYear: has('coauthors') ? 0 : r.coAuthorsThisYear,
+    coAuthors: has('coauthors') ? [] : r.coAuthors,
+    coAuthorPapers: has('coauthors') ? [] : r.coAuthorPapers,
     firstPublicationYear: has('total') || has('career') ? null : r.firstPublicationYear,
     firsts: has('milestone') ? [] : r.firsts,
   };

@@ -1,7 +1,8 @@
 import type { CSSProperties, ReactNode } from 'react';
 import { useCountUp } from '../../hooks/useCountUp';
 import { fmt, type StorySlide } from '../../lib/yearInReview/slides';
-import { bigNumberCqw, slideCopy, STAGE, STORY_STEP_MS, valueText, type SlideCopy } from '../../lib/yearInReview/storyCopy';
+import { NETWORK_BOX, NETWORK_LABEL_SIZE, nodeMap, type NetworkLayout } from '../../lib/yearInReview/network';
+import { bigNumberCqw, nameCloudCqw, slideCopy, STAGE, STORY_STEP_MS, titleCqw, valueText, type SlideCopy } from '../../lib/yearInReview/storyCopy';
 import { blockLayoutFor, stickerFor, stickerPath, SUMMARY_STICKER } from '../../lib/yearInReview/stickers';
 import type { StorySkin } from '../../lib/yearInReview/storyTheme';
 
@@ -83,6 +84,92 @@ function Bars({ series, animate }: { series: NonNullable<SlideCopy['series']>; a
   );
 }
 
+function NameCloud({ people, more, heading, animate }: { people: NonNullable<SlideCopy['people']>; more: number; heading: string; animate: boolean }) {
+  const size = nameCloudCqw(people.length + (more ? 1 : 0));
+  return (
+    <ul
+      className="mt-[3cqw] flex flex-wrap items-baseline gap-x-[2.6cqw] gap-y-[1.2cqw] text-[length:var(--fs)] leading-[1.25]"
+      style={{ ['--fs' as string]: `${size}cqw` } as CSSProperties}
+    >
+      {people.map((p, i) => (
+        <li
+          key={`${p.name}-${i}`}
+          className={`${heading} inline-flex max-w-full items-baseline gap-[0.8cqw] font-bold ${p.firstTime ? 'text-[color:var(--s-accent)]' : ''} ${animate ? `story-in ${step(STAGE.extra + Math.floor(i / 2))}` : ''}`}
+        >
+          <span className="truncate">{p.name}</span>
+          {p.firstTime && (
+            <span className="shrink-0 rounded-full bg-[var(--s-accent)] px-[1.2cqw] py-[0.2cqw] font-sans text-[2.4cqw] font-bold uppercase leading-none tracking-[0.06em] text-[color:var(--s-bg1)]">new</span>
+          )}
+        </li>
+      ))}
+      {more > 0 && (
+        <li className={`font-semibold text-[color:var(--s-muted)] ${animate ? `story-in ${step(STAGE.extra + Math.ceil(people.length / 2))}` : ''}`}>+{fmt(more)} more</li>
+      )}
+    </ul>
+  );
+}
+
+/** The network as SVG, from the same layout the video draws. */
+function NetworkGraph({ network, animate }: { network: NetworkLayout; animate: boolean }) {
+  const byId = nodeMap(network);
+  const pop = (i: number) => (animate ? `story-pop [transform-box:fill-box] !origin-center ${step(STAGE.title + i)}` : '');
+  return (
+    <svg
+      viewBox={`0 0 ${NETWORK_BOX} ${NETWORK_BOX}`}
+      className={`mx-auto mt-[3cqw] block h-auto w-[min(84cqw,100%)] overflow-visible ${animate ? `story-in ${step(STAGE.title)}` : ''}`}
+    >
+      {network.edges.map(e => {
+        const a = byId.get(e.from);
+        const b = byId.get(e.to);
+        if (!a || !b) return null;
+        const owner = e.kind === 'owner';
+        return (
+          <line
+            key={`${e.from}-${e.to}`}
+            x1={a.x} y1={a.y} x2={b.x} y2={b.y}
+            stroke="var(--s-text)"
+            strokeOpacity={owner ? 0.38 : 0.2}
+            strokeWidth={owner ? Math.min(1.4, 0.45 + 0.25 * e.weight) : Math.min(1, 0.3 + 0.15 * e.weight)}
+            strokeLinecap="round"
+          />
+        );
+      })}
+      {network.nodes.map((n, i) => (n.id === -1 ? (
+        <g key="owner" className={pop(0)}>
+          <circle cx={n.x} cy={n.y} r={n.r} fill="var(--s-text)" stroke="var(--s-bg1)" strokeWidth={0.8} />
+          <text x={n.x} y={n.y + 1.3} textAnchor="middle" fontSize={3.8} fontWeight={700} fill="var(--s-bg1)" className="font-sans">You</text>
+        </g>
+      ) : (
+        <circle
+          key={n.id}
+          cx={n.x} cy={n.y} r={n.r}
+          fill={n.firstTime ? 'var(--s-accent)' : 'var(--s-muted)'}
+          stroke="var(--s-bg1)"
+          strokeWidth={0.6}
+          className={pop(1 + Math.floor(i / 2))}
+        />
+      )))}
+      {network.nodes.filter(n => n.label).map(n => (
+        <text
+          key={`l-${n.id}`}
+          x={n.labelX} y={n.labelY}
+          textAnchor="middle"
+          fontSize={NETWORK_LABEL_SIZE}
+          fontWeight={700}
+          fill={n.firstTime ? 'var(--s-accent)' : 'var(--s-text)'}
+          stroke="var(--s-bg1)"
+          strokeWidth={0.9}
+          paintOrder="stroke"
+          strokeLinejoin="round"
+          className={`font-sans ${animate ? `story-in ${step(STAGE.sub)}` : ''}`}
+        >
+          {n.label}
+        </text>
+      ))}
+    </svg>
+  );
+}
+
 export function StorySlideView({ slide, skin, animate, today }: StorySlideViewProps) {
   const copy = slideCopy(slide, today);
   const heading = skin.serifHeadings ? 'font-serif' : 'font-sans';
@@ -90,14 +177,10 @@ export function StorySlideView({ slide, skin, animate, today }: StorySlideViewPr
   const punch = 'text-[7.6cqw] font-bold leading-[1.1] tracking-[-0.01em]';
   let extra: ReactNode = null;
 
-  if (copy.names?.length) {
-    extra = (
-      <ul className="mt-[2cqw] space-y-[1cqw]">
-        {copy.names.map((n, i) => (
-          <li key={n} className={`${heading} truncate text-[6cqw] font-bold ${a(STAGE.extra + i * 3)}`}>{n}</li>
-        ))}
-      </ul>
-    );
+  if (copy.people?.length) {
+    extra = <NameCloud people={copy.people} more={copy.more ?? 0} heading={heading} animate={animate} />;
+  } else if (copy.network) {
+    extra = <NetworkGraph network={copy.network} animate={animate} />;
   } else if (copy.series?.length) {
     extra = <Bars series={copy.series} animate={animate} />;
   }
@@ -109,7 +192,12 @@ export function StorySlideView({ slide, skin, animate, today }: StorySlideViewPr
         <p className={`mb-[2cqw] truncate text-[3.4cqw] font-semibold uppercase tracking-[0.12em] text-[color:var(--s-muted)] ${a(0)}`}>{copy.kicker}</p>
         <Words text={copy.pre} start={STAGE.pre} animate={animate} className={punch} />
         {copy.title && (
-          <p className={`${heading} mt-[2cqw] text-[7.4cqw] font-bold leading-[1.1] line-clamp-5 ${a(STAGE.title)}`}>“{copy.title}”</p>
+          <p
+            className={`${heading} mt-[2cqw] text-[length:var(--t)] font-bold leading-[1.12] [overflow-wrap:anywhere] ${a(STAGE.title)}`}
+            style={{ ['--t' as string]: `${titleCqw(copy.title)}cqw` } as CSSProperties}
+          >
+            “{copy.title}”
+          </p>
         )}
         {copy.valuePrefix ? (
           <div className="mt-[4cqw] flex items-baseline gap-[2.5cqw]">
@@ -117,7 +205,7 @@ export function StorySlideView({ slide, skin, animate, today }: StorySlideViewPr
             <BigNumber copy={copy} animate={animate} />
             {copy.post && <span className={`text-[6.4cqw] font-bold ${a(STAGE.post)}`}>{copy.post}</span>}
           </div>
-        ) : (
+        ) : copy.value === null ? null : (
           <>
             <div className="my-[1cqw]"><BigNumber copy={copy} animate={animate} /></div>
             {copy.post && <Words text={copy.post} start={STAGE.post} animate={animate} className={punch} />}

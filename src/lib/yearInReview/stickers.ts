@@ -47,7 +47,7 @@ const PLACEMENTS: StickerPlacement[] = [
   { kind: 'dot', x: 86, y: 87, size: 12, rotate: 0 },
   { kind: 'starburst', x: 84, y: 20, size: 22, rotate: -8 },
   { kind: 'squiggle', x: 80, y: 88, size: 26, rotate: 10 },
-  { kind: 'dot', x: 82, y: 20, size: 16, rotate: 0 },
+  { kind: 'ring', x: 86, y: 89, size: 12, rotate: 0 },
 ];
 
 /** Bottom-left on the summary, clear of the headline and the card. */
