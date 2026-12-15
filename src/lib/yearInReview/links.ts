@@ -33,3 +33,24 @@ export function yearInReviewLink(profileUrl: string, year: number, source: Campa
   url.searchParams.set('utm_campaign', `yir${year}`);
   return withRef(url.toString(), 'yir');
 }
+
+/**
+ * Ask the server to render the year card that link previews will show, so it
+ * is already cached when LinkedIn, X or Bluesky fetch it. Without this the
+ * first preview of a profile waits about five seconds for the render. Uses
+ * the same URL the og-meta edge function emits (year, author, data day).
+ */
+export function yearCardPreviewUrl(authorId: string, year: number, dataAsOf: Date, theme?: string): string {
+  const version = dataAsOf.toISOString().slice(0, 10);
+  const themeParam = theme && theme !== 'dark' ? `&theme=${encodeURIComponent(theme)}` : '';
+  return `/og/yir/${year}/${encodeURIComponent(authorId)}.png?v=${encodeURIComponent(version)}${themeParam}`;
+}
+
+export function warmYearCardPreview(authorId: string, year: number, dataAsOf: Date, themes: string[] = ['dark', 'light']): void {
+  if (typeof Image === 'undefined' || !authorId || authorId.startsWith('openalex:')) return;
+  for (const theme of themes) {
+    const img = new Image();
+    img.decoding = 'async';
+    img.src = yearCardPreviewUrl(authorId, year, dataAsOf, theme);
+  }
+}

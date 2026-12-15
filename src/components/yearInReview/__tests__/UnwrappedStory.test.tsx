@@ -6,6 +6,7 @@ import { storySlideMs } from '../../../lib/yearInReview/video';
 import { buildStorySlides } from '../../../lib/yearInReview/slides';
 
 vi.mock('../../../lib/analytics', () => ({ trackEvent: vi.fn() }));
+vi.mock('../../../contexts/AuthContext', () => ({ useAuth: () => ({ user: null }) }));
 vi.mock('../../../lib/yearInReview/export', async importOriginal => ({
   ...(await importOriginal<typeof import('../../../lib/yearInReview/export')>()),
   embeddedFontCss: () => Promise.resolve(''),
@@ -45,13 +46,25 @@ describe('UnwrappedStory', () => {
     expect(currentSlide()).toBe('intro');
   });
 
-  it('auto-advances about every four seconds', () => {
+  it('never advances on its own: the visitor sets the pace', () => {
     renderStory();
-    act(() => { vi.advanceTimersByTime(STORY_SLIDE_MS - 50); });
+    act(() => { vi.advanceTimersByTime(STORY_SLIDE_MS * 5); });
     expect(currentSlide()).toBe('intro');
-    act(() => { vi.advanceTimersByTime(100); });
+    expect(screen.getByText('Tap to start')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Pause' })).toBeNull();
+  });
+
+  it('taps forward on the right, back on the left third', () => {
+    renderStory();
+    const tap = (x: number) => {
+      const zone = screen.getByTestId('story-tap-zone');
+      fireEvent.pointerDown(zone, { button: 0, clientX: x, clientY: 300 });
+      fireEvent.pointerUp(zone, { button: 0, clientX: x, clientY: 300 });
+    };
+    tap(300);
     expect(currentSlide()).toBe('published');
-    act(() => { vi.advanceTimersByTime(STORY_SLIDE_MS); });
+    expect(screen.getByText('Tap for more')).toBeInTheDocument();
+    tap(300);
     expect(currentSlide()).toBe('total');
   });
 
@@ -69,7 +82,7 @@ describe('UnwrappedStory', () => {
 
   it('stops on the summary slide with the share options', () => {
     renderStory();
-    for (let i = 0; i < 10; i++) act(() => { vi.advanceTimersByTime(STORY_SLIDE_MS); });
+    for (let i = 0; i < 12; i++) fireEvent.keyDown(document, { key: 'ArrowRight' });
     expect(currentSlide()).toBe('summary');
     expect(screen.getByRole('heading', { name: 'That was your 2026.' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Download image/ })).toBeInTheDocument();
@@ -87,25 +100,13 @@ describe('UnwrappedStory', () => {
     const onUnwrapOwn = vi.fn();
     const onHiddenChange = vi.fn();
     renderStory({ isOwner: false, onUnwrapOwn, onHiddenChange, hidden: ['citations'] });
-    for (let i = 0; i < 10; i++) act(() => { vi.advanceTimersByTime(4000); });
+    for (let i = 0; i < 12; i++) fireEvent.keyDown(document, { key: 'ArrowRight' });
     expect(currentSlide()).toBe('summary');
     expect(screen.getByText('Slide 8 of 8')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /Unwrap your own year/ }));
     expect(onUnwrapOwn).toHaveBeenCalled();
     fireEvent.click(screen.getByRole('checkbox', { name: 'Career papers' }));
     expect(onHiddenChange).toHaveBeenCalledWith(['citations', 'total']);
-  });
-
-  it('pauses auto-advance with the pause button', () => {
-    renderStory();
-    act(() => { vi.advanceTimersByTime(STORY_SLIDE_MS / 2); });
-    fireEvent.click(screen.getByRole('button', { name: 'Pause' }));
-    act(() => { vi.advanceTimersByTime(STORY_SLIDE_MS * 3); });
-    expect(currentSlide()).toBe('intro');
-    fireEvent.click(screen.getByRole('button', { name: 'Play' }));
-    // Only the remaining half of the slide is left.
-    act(() => { vi.advanceTimersByTime(STORY_SLIDE_MS / 2 + 50); });
-    expect(currentSlide()).toBe('published');
   });
 
   it('closes on Escape and offers the static card', () => {

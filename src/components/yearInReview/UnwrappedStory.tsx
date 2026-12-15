@@ -1,12 +1,11 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { createPortal } from 'react-dom';
-import { ChevronLeft, ChevronRight, LayoutTemplate, Pause, Play, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, LayoutTemplate, X } from 'lucide-react';
 import { useFocusTrap } from '../../hooks/useFocusTrap';
 import { prefersReducedMotion } from '../../lib/motion';
 import { trackEvent } from '../../lib/analytics';
 import { applyHidden, buildStorySlides, maskReview, type StorySlideId } from '../../lib/yearInReview/slides';
 import { skinVars, storySkin } from '../../lib/yearInReview/storyTheme';
-import { storySlideMs } from '../../lib/yearInReview/video';
 import { StoryBackdrop, StoryChrome, StorySlideView } from './StorySlideView';
 import { StorySummary } from './StorySummary';
 import type { CardTheme } from '../../lib/yearInReview/card';
@@ -34,32 +33,28 @@ interface UnwrappedStoryProps {
   reducedMotion?: boolean;
 }
 
-const HOLD_MS = 220;
 const EMPTY: StorySlideId[] = [];
 const SWIPE_PX = 50;
 
 /**
  * The "unwrapped" year: full-screen story slides with segmented progress
- * bars, auto-advance, tap/swipe/arrow navigation and hold-to-pause, ending
- * on the shareable card. With reduced motion the numbers appear at once and
- * slides only move when the visitor taps.
+ * bars, ending on the shareable card. The visitor sets the pace, like a
+ * Strava or Spotify recap: tap or click to continue, tap the left third to go
+ * back, swipe, or use the arrow keys. Nothing advances on its own; the timed
+ * version lives in the downloadable video. With reduced motion the numbers
+ * appear at once.
  */
 export function UnwrappedStory({ review, profileUrl, sourceLabel, theme, onThemeChange, onClose, onSkipToCard, hidden = EMPTY, onHiddenChange, isOwner = null, onUnwrapOwn, reducedMotion }: UnwrappedStoryProps) {
   const allSlides = useMemo(() => buildStorySlides(review), [review]);
   const slides = useMemo(() => applyHidden(allSlides, hidden), [allSlides, hidden]);
   const shownReview = useMemo(() => maskReview(review, hidden), [review, hidden]);
-  const slideMs = storySlideMs(slides.length);
   const reduced = useMemo(() => reducedMotion ?? prefersReducedMotion(), [reducedMotion]);
   // The current slide is tracked by id (ids are unique within a story), so
   // hiding or showing slides from the summary never moves the viewer.
   const [currentId, setCurrentId] = useState<StorySlideId>('intro');
   const [replayKey, setReplayKey] = useState(0);
-  const [held, setHeld] = useState(false);
-  const [hovered, setHovered] = useState(false);
-  const [userPaused, setUserPaused] = useState(false);
   const [busy, setBusy] = useState(false);
   const trapRef = useFocusTrap<HTMLDivElement>(onClose, true);
-  const remainingRef = useRef(slideMs);
   const pointerRef = useRef<{ x: number; y: number; holdTimer: ReturnType<typeof setTimeout> | null; wasHeld: boolean } | null>(null);
 
   const last = slides.length - 1;
@@ -100,20 +95,6 @@ export function UnwrappedStory({ review, profileUrl, sourceLabel, theme, onTheme
     return () => { document.body.style.overflow = prev; };
   }, []);
 
-  // Auto-advance. The remaining time survives pauses: a cleanup subtracts the
-  // time already shown, and a new slide resets it.
-  useEffect(() => { remainingRef.current = slideMs; }, [index, replayKey, slideMs]);
-  const running = !reduced && !held && !hovered && !userPaused && !onSummary && !busy;
-  useEffect(() => {
-    if (!running) return;
-    const startedAt = Date.now();
-    const timer = setTimeout(() => go(1), remainingRef.current);
-    return () => {
-      clearTimeout(timer);
-      remainingRef.current = Math.max(0, remainingRef.current - (Date.now() - startedAt));
-    };
-  }, [running, index, replayKey, go]);
-
   // Arrow keys move between slides (Escape is handled by the focus trap).
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -129,20 +110,14 @@ export function UnwrappedStory({ review, profileUrl, sourceLabel, theme, onTheme
 
   const onPointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
     if (e.button !== 0) return;
-    const holdTimer = setTimeout(() => {
-      if (pointerRef.current) pointerRef.current.wasHeld = true;
-      setHeld(true);
-    }, HOLD_MS);
-    pointerRef.current = { x: e.clientX, y: e.clientY, holdTimer, wasHeld: false };
+    pointerRef.current = { x: e.clientX, y: e.clientY, holdTimer: null, wasHeld: false };
   };
 
   const endPointer = (e: ReactPointerEvent<HTMLDivElement>, cancelled: boolean) => {
     const p = pointerRef.current;
     pointerRef.current = null;
     if (!p) return;
-    if (p.holdTimer) clearTimeout(p.holdTimer);
-    setHeld(false);
-    if (cancelled || p.wasHeld) return;
+    if (cancelled) return;
     const dx = e.clientX - p.x;
     const dy = e.clientY - p.y;
     if (Math.abs(dx) > SWIPE_PX && Math.abs(dx) > Math.abs(dy)) {
@@ -155,7 +130,6 @@ export function UnwrappedStory({ review, profileUrl, sourceLabel, theme, onTheme
   };
 
   const skin = storySkin(theme, index);
-  const paused = !running && !onSummary && !reduced;
 
   return createPortal(
     <div
@@ -188,7 +162,7 @@ export function UnwrappedStory({ review, profileUrl, sourceLabel, theme, onTheme
       <div
         data-testid="story-frame"
         data-slide={slide.id}
-        className={`relative h-[100dvh] w-full select-none overflow-hidden text-[color:var(--s-text)] [container-type:inline-size] sm:h-[min(92dvh,900px)] sm:w-auto sm:aspect-[9/16] sm:rounded-2xl sm:shadow-2xl ${paused ? 'story-paused' : ''}`}
+        className={`relative h-[100dvh] w-full select-none overflow-hidden text-[color:var(--s-text)] [container-type:inline-size] sm:h-[min(92dvh,900px)] sm:w-auto sm:aspect-[9/16] sm:rounded-2xl sm:shadow-2xl`}
         style={skinVars(skin)}
       >
         <StoryBackdrop key={`bg-${index}-${replayKey}-${theme}`} skin={skin} animate={!reduced} slideIndex={index} summary={onSummary} />
@@ -216,15 +190,18 @@ export function UnwrappedStory({ review, profileUrl, sourceLabel, theme, onTheme
               <StorySlideView key={`${index}-${replayKey}`} slide={slide} skin={skin} animate={!reduced} />
             </div>
             <StoryChrome urlLabel={urlLabel} skin={skin} />
-            {/* Tap zones: left third goes back, the rest forward; hold pauses; swipe moves. */}
+            <p aria-hidden="true" className={`pointer-events-none absolute bottom-[7.6cqw] right-[6cqw] inline-flex items-center gap-1 text-[3.4cqw] font-semibold text-[color:var(--s-muted)] ${index === 0 && !reduced ? 'animate-pulse' : ''}`}>
+              {index === 0 ? 'Tap to start' : 'Tap for more'}
+              <ChevronRight className="h-[4cqw] w-[4cqw]" />
+            </p>
+            {/* Tap zones: left third goes back, the rest forward; swipe moves. */}
             <div
               data-testid="story-tap-zone"
               className="absolute inset-x-0 bottom-0 top-[18cqw] cursor-pointer touch-pan-y"
               onPointerDown={onPointerDown}
               onPointerUp={e => endPointer(e, false)}
               onPointerCancel={e => endPointer(e, true)}
-              onPointerEnter={e => { if (e.pointerType === 'mouse') setHovered(true); }}
-              onPointerLeave={e => { if (e.pointerType === 'mouse') setHovered(false); if (pointerRef.current) endPointer(e, true); }}
+              onPointerLeave={e => { if (pointerRef.current) endPointer(e, true); }}
               onContextMenu={e => e.preventDefault()}
             />
           </>
@@ -235,31 +212,12 @@ export function UnwrappedStory({ review, profileUrl, sourceLabel, theme, onTheme
           <div className="flex gap-1" aria-hidden="true">
             {slides.map((s, i) => (
               <div key={`${s.id}-${i}`} className="h-1 flex-1 overflow-hidden rounded-full bg-[var(--s-track)]">
-                {i < index || (i === index && (reduced || onSummary)) ? (
-                  <div className="h-full w-full bg-[var(--s-track-fill)]" />
-                ) : i === index ? (
-                  <div
-                    key={`p-${index}-${replayKey}`}
-                    className="story-progress h-full w-full bg-[var(--s-track-fill)] [animation-duration:var(--dur)]"
-                    style={{ ['--dur' as string]: `${slideMs}ms` } as CSSProperties}
-                  />
-                ) : null}
+                {i <= index && <div className="h-full w-full bg-[var(--s-track-fill)]" />}
               </div>
             ))}
           </div>
           <p className="sr-only" aria-live="polite">Slide {index + 1} of {slides.length}</p>
           <div className="mt-2 flex items-center justify-end gap-1">
-            {!onSummary && !reduced && (
-              <button
-                type="button"
-                onClick={() => setUserPaused(p => !p)}
-                aria-pressed={userPaused}
-                aria-label={userPaused ? 'Play' : 'Pause'}
-                className="flex h-10 w-10 items-center justify-center rounded-full hover:bg-black/15"
-              >
-                {userPaused ? <Play className="h-5 w-5" aria-hidden="true" /> : <Pause className="h-5 w-5" aria-hidden="true" />}
-              </button>
-            )}
             {!onSummary && <button
               type="button"
               onClick={onSkipToCard}
