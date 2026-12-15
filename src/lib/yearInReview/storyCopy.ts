@@ -308,7 +308,7 @@ export function slideCopy(slide: Exclude<StorySlide, { id: 'summary' }>, today: 
     }
     case 'evergreen': {
       const pre = `From ${slide.paperYear}, still cited:`;
-      const post = `${plural(slide.citations, 'time', 'times')}, and counting.`;
+      const post = `${plural(slide.citations, 'time', 'times')}.`;
       const sub = evergreenLine(slide.age);
       return {
         kicker: slide.venue || `Evergreen · ${slide.paperYear}`,

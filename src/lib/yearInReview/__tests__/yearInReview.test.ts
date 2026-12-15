@@ -233,7 +233,7 @@ describe('academic age, evergreen paper and most loyal co-author', () => {
     expect(evergreenLine(6)).toContain('dataset');
   });
 
-  it('finds the oldest still-cited paper, most cited within its year', () => {
+  it('finds the most cited paper old enough to count, older wins a tie', () => {
     const pubs = [
       pub({ title: 'Older uncited', year: YEAR - 20, citations: 0 }),
       pub({ title: 'Old small', year: YEAR - 12, citations: 4 }),
@@ -241,8 +241,9 @@ describe('academic age, evergreen paper and most loyal co-author', () => {
       pub({ title: 'Newer huge', year: YEAR - 6, citations: 900 }),
       pub({ title: 'Too young', year: YEAR - 1, citations: 50 }),
     ];
-    expect(findEvergreenPaper(pubs, YEAR)?.title).toBe('Old big');
-    expect(computeYearInReview(author(pubs), YEAR).evergreenPaper?.title).toBe('Old big');
+    expect(findEvergreenPaper(pubs, YEAR)?.title).toBe('Newer huge');
+    expect(computeYearInReview(author(pubs), YEAR).evergreenPaper?.title).toBe('Newer huge');
+    expect(findEvergreenPaper([pub({ title: 'A', year: YEAR - 9, citations: 40 }), pub({ title: 'B', year: YEAR - 14, citations: 40 })], YEAR)?.title).toBe('B');
   });
 
   it('has no evergreen paper when nothing old enough is cited', () => {
