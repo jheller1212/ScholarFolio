@@ -178,3 +178,25 @@ describe('wrapText', () => {
     expect(wrapText('one two three four five', 9, 2)).toEqual(['one two', 'three…']);
   });
 });
+
+describe('caption layout', () => {
+  const r = computeYearInReview(author([
+    pub({ title: 'Paper one', year: YEAR, authors: ['Ada Lovelace', 'Charles Babbage'], citations: 4 }),
+    pub({ title: 'Paper two', year: YEAR, authors: ['Ada Lovelace', 'Mary Somerville'], citations: 9 }),
+  ], { [String(YEAR)]: 40 }), YEAR);
+
+  it('puts each fact on its own line with blank lines between blocks on LinkedIn', () => {
+    const text = buildCaption(r, { profileUrl: 'https://scholarfolio.org/ada', platform: 'linkedin', tone: 'grateful' });
+    expect(text).toMatch(new RegExp(`^My ${YEAR} in research:\\n\\n`));
+    expect(text).toContain('▪️ 2 new papers\n▪️ 40 citations');
+    expect(text).toContain('\n\nSee mine and make yours (free, no account): https://scholarfolio.org/ada\n\n#YearInReview #AcademicLife');
+  });
+
+  it('keeps X and Bluesky within their limits, still with line breaks', () => {
+    for (const platform of ['x', 'bluesky'] as const) {
+      const text = buildCaption(r, { profileUrl: 'https://scholarfolio.org/ada?review=2026&utm_source=x&utm_medium=social&utm_campaign=yir2026&ref=yir', platform, tone: 'milestone' });
+      expect(text.length).toBeLessThanOrEqual(platform === 'x' ? 280 : 300);
+      expect(text).toContain('\n\n');
+    }
+  });
+});

@@ -299,23 +299,53 @@ function joinAnd(items: string[]): string {
 }
 
 /** What happened, in plain words: "3 new papers and 919 citations so far". */
-function yearFacts(r: YearInReview): string {
+
+/** The year's facts as short list items ("3 new papers", "919 citations so far"). */
+function factItems(r: YearInReview): string[] {
   const sofar = r.partial ? ' so far' : '';
-  const bits: string[] = [];
-  if (r.publicationsThisYear > 0) bits.push(`${fmt(r.publicationsThisYear)} new ${r.publicationsThisYear === 1 ? 'paper' : 'papers'}`);
-  if (r.citationsThisYear !== null && r.citationsThisYear > 0) bits.push(`${fmt(r.citationsThisYear)} ${r.citationsThisYear === 1 ? 'citation' : 'citations'}${sofar}`);
-  if (r.newCoAuthors.length > 0) bits.push(`${fmt(r.newCoAuthors.length)} new ${r.newCoAuthors.length === 1 ? 'co-author' : 'co-authors'}`);
-  return joinAnd(bits);
+  const items: string[] = [];
+  if (r.publicationsThisYear > 0) items.push(`${fmt(r.publicationsThisYear)} new ${r.publicationsThisYear === 1 ? 'paper' : 'papers'}`);
+  if (r.citationsThisYear !== null && r.citationsThisYear > 0) items.push(`${fmt(r.citationsThisYear)} ${r.citationsThisYear === 1 ? 'citation' : 'citations'}${sofar}`);
+  if (r.newCoAuthors.length > 0) items.push(`${fmt(r.newCoAuthors.length)} new ${r.newCoAuthors.length === 1 ? 'co-author' : 'co-authors'}`);
+  return items;
+}
+
+/** Character limits of the short-post platforms (X counts a link as 23, Bluesky 300 graphemes). */
+const LIMITS: Partial<Record<NonNullable<CaptionOptions['platform']>, number>> = { x: 280, bluesky: 300 };
+
+/**
+ * Lay a caption out for the feed: a headline, the facts as a short list, the
+ * personal line, the link, then hashtags, each block separated by a blank
+ * line. LinkedIn, Threads and the share sheet keep these line breaks; X and
+ * Bluesky get a compact version that fits their limits.
+ */
+function layoutCaption(r: YearInReview, opts: CaptionOptions, body: string, tags: string): string {
+  const platform = opts.platform ?? 'generic';
+  const items = factItems(r);
+  const limit = LIMITS[platform];
+  if (limit) {
+    const facts = items.length ? `My ${r.year} in research: ${items.join(', ')}.` : `My ${r.year} in research.`;
+    const candidates = [
+      `${facts}\n\n${body}\n\n${opts.profileUrl}`,
+      `${facts}\n\n${opts.profileUrl}`,
+      `My ${r.year} in research.\n\n${opts.profileUrl}`,
+    ];
+    return candidates.find(c => c.length <= limit) ?? candidates[candidates.length - 1];
+  }
+  const blocks = [
+    items.length ? `My ${r.year} in research:\n\n${items.map(i => `\u25aa\ufe0f ${i}`).join('\n')}` : `My ${r.year} in research.`,
+    body,
+    `See mine and make yours (free, no account): ${opts.profileUrl}`,
+  ];
+  if (tags) blocks.push(tags);
+  return blocks.filter(Boolean).join('\n\n');
 }
 
 /**
  * Captions in a human, first-person voice. No hashtag walls (two at most,
- * LinkedIn only), no emoji, no "thrilled to announce", no dashes as filler.
+ * LinkedIn only), no rocket or sparkle emoji, no "thrilled to announce".
  */
 export function buildToneCaption(r: YearInReview, opts: CaptionOptions & { tone: CaptionTone }): string {
-  const platform = opts.platform ?? 'generic';
-  const facts = yearFacts(r);
-  const head = facts ? `My ${r.year} in research: ${facts}.` : `My ${r.year} in research.`;
   const names = r.newCoAuthors.slice(0, 2);
   let body: string;
   switch (opts.tone) {
@@ -337,41 +367,18 @@ export function buildToneCaption(r: YearInReview, opts: CaptionOptions & { tone:
       break;
     }
   }
-  const tags = platform === 'linkedin' ? ' #YearInReview #AcademicLife' : '';
-  const link = ` ${opts.profileUrl}`;
-  let text = `${head} ${body}${link}${tags}`;
-  if (platform === 'x' && text.length > 280) {
-    text = `${head} ${body}${link}`;
-    if (text.length > 280) text = `${head}${link}`;
-    if (text.length > 280) text = `My ${r.year} in research.${link}`;
-  }
-  return text;
+  const tags = opts.platform === 'linkedin' ? '#YearInReview #AcademicLife' : '';
+  return layoutCaption(r, opts, body, tags);
 }
 
 /** Ready-to-paste caption; the researcher can edit it before posting. */
 export function buildCaption(r: YearInReview, opts: CaptionOptions): string {
   if (opts.tone) return buildToneCaption(r, { ...opts, tone: opts.tone });
-  const platform = opts.platform ?? 'generic';
-  const sofar = r.partial ? ' so far' : '';
-  const bits: string[] = [];
-  if (r.publicationsThisYear > 0) bits.push(`${fmt(r.publicationsThisYear)} new ${r.publicationsThisYear === 1 ? 'paper' : 'papers'}`);
-  if (r.citationsThisYear !== null && r.citationsThisYear > 0) bits.push(`${fmt(r.citationsThisYear)} citations${sofar}`);
-  if (r.newCoAuthors.length > 0) bits.push(`${fmt(r.newCoAuthors.length)} new co-author${r.newCoAuthors.length === 1 ? '' : 's'}`);
-
-  const head = `My ${r.year} in research`;
-  const summary = bits.length ? `: ${bits.join(' · ')}.` : '.';
-  const mostCited = r.mostCitedThisYear && r.mostCitedThisYear.citations > 0 && platform !== 'x'
-    ? ` Most cited this year: "${r.mostCitedThisYear.title}".`
-    : '';
-  const credit = ` Made with ScholarFolio, free for every researcher: ${opts.profileUrl}`;
-  const tags = platform === 'linkedin' ? ' #YearInReview #AcademicLife #Research' : platform === 'generic' ? '' : ' #YearInReview #AcademicSky';
-
-  let text = `${head}${summary}${mostCited}${credit}${tags}`;
-  if (platform === 'x' && text.length > 280) {
-    text = `${head}${summary}${credit}`;
-    if (text.length > 280) text = `${head}${summary} ${opts.profileUrl}`;
-  }
-  return text;
+  const body = r.mostCitedThisYear && r.mostCitedThisYear.citations > 0
+    ? `Most cited this year: "${r.mostCitedThisYear.title}".`
+    : 'Made with ScholarFolio, free for every researcher.';
+  const tags = opts.platform === 'linkedin' ? '#YearInReview #AcademicLife' : '';
+  return layoutCaption(r, opts, body, tags);
 }
 
 /** Years a review makes sense for: the current year and up to three before it,
