@@ -162,7 +162,7 @@ export function UnwrappedStory({ review, profileUrl, sourceLabel, theme, onTheme
       <div
         data-testid="story-frame"
         data-slide={slide.id}
-        className={`relative h-[100dvh] w-full select-none overflow-hidden text-[color:var(--s-text)] [container-type:inline-size] sm:h-[min(92dvh,900px)] sm:w-auto sm:aspect-[9/16] sm:rounded-2xl sm:shadow-2xl`}
+        className={`story-frame-height relative w-full select-none overflow-hidden text-[color:var(--s-text)] [container-type:inline-size] sm:w-auto sm:aspect-[9/16] sm:rounded-2xl sm:shadow-2xl`}
         style={skinVars(skin)}
       >
         <StoryBackdrop key={`bg-${index}-${replayKey}-${theme}`} skin={skin} animate={!reduced} slideIndex={index} summary={onSummary} />

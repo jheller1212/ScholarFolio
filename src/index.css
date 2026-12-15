@@ -380,3 +380,12 @@ body {
     transition-duration: 0.01ms !important;
   }
 }
+
+/* Year-in-review story frame: fill the visible screen on phones. 100vh first
+   for in-app browsers (LinkedIn, Instagram) that do not know dvh, which
+   otherwise make the story taller than the screen; dvh where supported, so
+   the address bar never pushes it off screen. From sm up the frame is a card. */
+.story-frame-height { height: 100vh; height: 100svh; height: 100dvh; }
+@media (min-width: 640px) {
+  .story-frame-height { height: 92vh; height: min(92dvh, 900px); }
+}
