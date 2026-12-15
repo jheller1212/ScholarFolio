@@ -12,6 +12,8 @@ import { LandingSeoSections } from './LandingSeoSections';
 import { ExamplePortfolioCard } from './ExamplePortfolioCard';
 import { LandingYearInReview } from './yearInReview/LandingYearInReview';
 import { requestReviewAutoplay } from '../lib/yearInReview/autoplay';
+import { isCampaignActive } from '../lib/yearInReview/campaign';
+import { YearInReviewCampaign } from './yearInReview/YearInReviewCampaign';
 
 interface LandingPageProps {
   /** bypassCredits: the example portfolio is a demo and never spends a lookup. */
@@ -88,6 +90,10 @@ export function LandingPage({ onSearch, loading, error, onNavigate, authControls
   // A name search started from the year-in-review block opens the chosen
   // profile with its story playing.
   const reviewYear = new Date().getFullYear();
+  // December: the page leads with the full year-in-review campaign; from
+  // 1 January it falls back to the compact block and sells ScholarFolio.
+  const campaign = isCampaignActive();
+  const HeroTitle = campaign ? 'h2' : 'h1';
   const searchForReviewRef = useRef(false);
   const openSearch = (q: string, forReview: boolean) => {
     searchForReviewRef.current = forReview;
@@ -185,20 +191,31 @@ export function LandingPage({ onSearch, loading, error, onNavigate, authControls
         )}
       </nav>
 
-      {/* Hero */}
-      <section className="relative pt-6 sm:pt-10 pb-10 px-4 sm:px-6">
-        <LandingYearInReview
+      {campaign && (
+        <YearInReviewCampaign
           year={reviewYear}
           loading={loading}
           onSearchName={q => openSearch(q, true)}
           onWatchExample={watchExampleReview}
         />
-        <div className="max-w-3xl mx-auto text-center mt-14 sm:mt-20">
-          <h1 className="animate-fade-up animate-delay-150 font-serif text-5xl md:text-6xl lg:text-7xl font-bold tracking-tight text-[#1e293b] dark:text-gray-100 mb-4 leading-[1.05]">
+      )}
+
+      {/* Hero */}
+      <section id="scholarfolio" className="relative pt-6 sm:pt-10 pb-10 px-4 sm:px-6 scroll-mt-14">
+        {!campaign && (
+          <LandingYearInReview
+            year={reviewYear}
+            loading={loading}
+            onSearchName={q => openSearch(q, true)}
+            onWatchExample={watchExampleReview}
+          />
+        )}
+        <div className={`max-w-3xl mx-auto text-center ${campaign ? 'mt-10 sm:mt-14' : 'mt-14 sm:mt-20'}`}>
+          <HeroTitle className="animate-fade-up animate-delay-150 font-serif text-5xl md:text-6xl lg:text-7xl font-bold tracking-tight text-[#1e293b] dark:text-gray-100 mb-4 leading-[1.05]">
             See your research
             <br />
             <span className="gradient-text">at a glance</span>
-          </h1>
+          </HeroTitle>
 
           <p className="animate-fade-up animate-delay-250 text-base md:text-lg text-[#64748b] dark:text-gray-400 max-w-xl mx-auto mb-8 leading-relaxed">
             Search your name and get a free, open-source research profile built from your Google Scholar record: citation trends, co-author network, and a narrative CV (a plain-language account of your work, in the format funders such as NWO and ERC ask for). Keep it at <span className="font-medium text-[#2d7d7d] dark:text-[#5bbdbd]">scholarfolio.org/your-name</span>.
