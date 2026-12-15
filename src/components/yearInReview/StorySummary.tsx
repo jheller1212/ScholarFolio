@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Check, Copy, Download, Film, Loader2, RotateCcw, Search, Send, Share2, SlidersHorizontal, X as XIcon } from 'lucide-react';
+import { Check, Copy, Download, Film, Link2, Loader2, RotateCcw, Search, Send, Share2, SlidersHorizontal, X as XIcon } from 'lucide-react';
 import { buildCaption, CAPTION_TONES, type CaptionTone, type YearInReview } from '../../lib/yearInReview/compute';
 import { renderYearCardSvg, type CardTheme } from '../../lib/yearInReview/card';
 import { cardFileName, downloadBlob, embeddedFontCss, renderYearCardPng } from '../../lib/yearInReview/export';
 import { shareYearInReview, type SharePlatform } from '../../lib/yearInReview/share';
-import { yearInReviewLink } from '../../lib/yearInReview/links';
+import { yearInReviewLink, type CampaignSource } from '../../lib/yearInReview/links';
 import { HIDEABLE_SLIDES, serializeHidden, type StorySlide, type StorySlideId } from '../../lib/yearInReview/slides';
 import { SUMMARY_COPY } from '../../lib/yearInReview/storyCopy';
 import { suggestedTheme } from '../../lib/yearInReview/storyTheme';
@@ -57,7 +57,7 @@ export function StorySummary(props: StorySummaryProps) {
   const [panelOpen, setPanelOpen] = useState(false);
   const [platform, setPlatform] = useState<SharePlatform>('linkedin');
   const [tone, setTone] = useState<CaptionTone>('grateful');
-  const [copied, setCopied] = useState<'caption' | 'names' | null>(null);
+  const [copied, setCopied] = useState<'caption' | 'names' | 'link' | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const canVideo = useMemo(() => canRecordVideo(), []);
   const canNativeShare = typeof navigator !== 'undefined' && 'share' in navigator && 'canShare' in navigator;
@@ -77,7 +77,7 @@ export function StorySummary(props: StorySummaryProps) {
     return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
   }, [review, sourceLabel, urlLabel, theme, fontCss]);
 
-  const linkFor = (source: SharePlatform | 'generic') => yearInReviewLink(profileUrl, review.year, source, theme, hideParam || undefined);
+  const linkFor = (source: CampaignSource) => yearInReviewLink(profileUrl, review.year, source, theme, hideParam || undefined);
   const captionFor = (p: SharePlatform | 'generic') => buildCaption(review, { profileUrl: linkFor(p), platform: p, tone });
   const caption = captionFor(platform);
   const makePng = () => renderYearCardPng(review, { format: 'story', sourceLabel, urlLabel, theme });
@@ -118,7 +118,12 @@ export function StorySummary(props: StorySummaryProps) {
     else setPanelOpen(o => !o);
   };
 
-  const copyText = async (text: string, what: 'caption' | 'names') => {
+  const copyLink = () => {
+    copyText(linkFor('dm'), 'link');
+    trackEvent('year_in_review_share', { year: review.year, format: 'story', channel: 'link', surface: 'story', theme, tone });
+  };
+
+  const copyText = async (text: string, what: 'caption' | 'names' | 'link') => {
     try {
       await navigator.clipboard.writeText(text);
       setCopied(what);
@@ -202,6 +207,10 @@ export function StorySummary(props: StorySummaryProps) {
         <button type="button" onClick={primaryShare} disabled={disabled} aria-expanded={canNativeShare ? undefined : panelOpen} className={knownVisitor ? heroAlt : hero}>
           {busy === 'native' ? <Loader2 className="h-5 w-5 animate-spin" aria-hidden="true" /> : <Share2 className="h-5 w-5" aria-hidden="true" />}
           {SUMMARY_COPY.cta}
+        </button>
+        <button type="button" onClick={copyLink} className={`${ghost} w-full`}>
+          {copied === 'link' ? <Check className="h-4 w-4" aria-hidden="true" /> : <Link2 className="h-4 w-4" aria-hidden="true" />}
+          {copied === 'link' ? 'Link copied' : 'Copy link to send to friends'}
         </button>
         {canNativeShare && (
           <button type="button" onClick={() => setPanelOpen(o => !o)} aria-expanded={panelOpen} className="w-full min-h-[40px] text-center text-xs font-semibold underline underline-offset-2">
