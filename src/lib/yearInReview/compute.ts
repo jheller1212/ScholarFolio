@@ -1,6 +1,7 @@
 import type { Author, Publication } from '../../types/scholar';
-import { coAuthorsOf } from '../../utils/authorIdentity';
-import { venueDisplayName } from '../../utils/venue';
+import { coAuthorsOf, isSameAuthor, normalizeName, parseName } from '../../utils/authorIdentity';
+import { cleanOwnerName } from '../../utils/coAuthorCounts';
+import { isFormallyPublished, venueDisplayName } from '../../utils/venue';
 
 /**
  * "Year in review": a researcher's year, Spotify-Wrapped style, computed from
@@ -27,9 +28,16 @@ export interface YearInReview {
   /** Percent change vs last year; null when either side is missing or last
    *  year was zero. */
   citationGrowthPct: number | null;
-  /** Co-authors who appear on this year's papers but on none before. */
+  /** Co-authors on this year's papers who are on none of the researcher's
+   *  earlier formally published items (preprints and working papers do not count). */
   newCoAuthors: string[];
   coAuthorsThisYear: number;
+  /** Everyone who co-authored this year's papers (owner, "..." and "Unknown"
+   *  excluded, spelling variants merged), most shared papers first. */
+  coAuthors: CoAuthorThisYear[];
+  /** For each of this year's papers, the indices into `coAuthors` of its
+   *  co-authors (papers without co-authors are left out). */
+  coAuthorPapers: number[][];
   /** This year's publication with the most citations (any count, incl. 0). */
   mostCitedThisYear: Publication | null;
   /** Career totals for context. */
@@ -43,6 +51,60 @@ export interface YearInReview {
   highlights: string[];
   /** "Firsts" that are true this year, most notable first. Never comparisons. */
   firsts: Milestone[];
+}
+
+export interface CoAuthorThisYear {
+  name: string;
+  /** Papers shared with the researcher this year. */
+  papers: number;
+  /** True when this person is on none of the researcher's earlier formally published items. */
+  firstTime: boolean;
+}
+
+/** Longest title shown in full; longer ones are cut at a word with an ellipsis. */
+export const MAX_TITLE_CHARS = 300;
+
+/** The paper title as the story and card show it: whole, unless it is extreme. */
+export function displayTitle(title: string): string {
+  const t = title.trim().replace(/\s+/g, ' ');
+  if (t.length <= MAX_TITLE_CHARS) return t;
+  const cut = t.slice(0, MAX_TITLE_CHARS - 1);
+  const atWord = cut.lastIndexOf(' ');
+  return `${(atWord > MAX_TITLE_CHARS * 0.8 ? cut.slice(0, atWord) : cut).replace(/[\s,;:.]+$/, '')}…`;
+}
+
+/** Surname key used to bucket names before the (slower) variant comparison. */
+function surnameKey(name: string): string {
+  return parseName(normalizeName(name)).last;
+}
+
+/**
+ * Distinct people among `names`, merging spelling variants ("M. Okafor" and
+ * "Maria Okafor") with the shared author-identity rules. The fullest spelling
+ * is kept for display.
+ */
+class PersonIndex {
+  private readonly buckets = new Map<string, number[]>();
+  readonly names: string[] = [];
+
+  find(name: string): number {
+    for (const i of this.buckets.get(surnameKey(name)) ?? []) {
+      if (isSameAuthor(this.names[i], name)) return i;
+    }
+    return -1;
+  }
+
+  add(name: string): number {
+    const found = this.find(name);
+    if (found >= 0) {
+      if (name.length > this.names[found].length) this.names[found] = name;
+      return found;
+    }
+    const key = surnameKey(name);
+    const i = this.names.push(name) - 1;
+    this.buckets.set(key, [...(this.buckets.get(key) ?? []), i]);
+    return i;
+  }
 }
 
 /** A personal first: first-ever paper, first citations, first solo paper. */
@@ -83,17 +145,38 @@ export function computeYearInReview(author: Author, year: number = CURRENT_YEAR(
       ? Math.round(((citationsThisYear - citationsLastYear) / citationsLastYear) * 100)
       : null;
 
-  const seenBefore = new Set(before.flatMap(p => coAuthorsOf(p.authors, author.name).map(n => n.toLowerCase())));
-  const coAuthorsThisYearSet = new Map<string, string>();
+  const owner = cleanOwnerName(author.name);
+  // Only formally published earlier items count as a prior collaboration: a
+  // 2025 preprint or working paper of this year's paper does not make its
+  // co-authors "old" co-authors.
+  const earlier = new PersonIndex();
+  for (const p of before.filter(isFormallyPublished)) for (const n of coAuthorsOf(p.authors, owner)) earlier.add(n);
+
+  const people = new PersonIndex();
+  const papersPer: number[] = [];
+  const paperPeople: number[][] = [];
   for (const p of thisYear) {
-    for (const n of coAuthorsOf(p.authors, author.name)) {
-      const key = n.toLowerCase();
-      if (!coAuthorsThisYearSet.has(key)) coAuthorsThisYearSet.set(key, n);
+    const onPaper: number[] = [];
+    for (const n of coAuthorsOf(p.authors, owner)) {
+      const i = people.add(n);
+      if (onPaper.includes(i)) continue;
+      onPaper.push(i);
+      papersPer[i] = (papersPer[i] ?? 0) + 1;
     }
+    if (onPaper.length) paperPeople.push(onPaper);
   }
-  const newCoAuthors = [...coAuthorsThisYearSet.entries()]
-    .filter(([key]) => !seenBefore.has(key))
-    .map(([, name]) => name);
+  const unsorted: CoAuthorThisYear[] = people.names.map((name, i) => ({
+    name,
+    papers: papersPer[i] ?? 0,
+    firstTime: earlier.find(name) < 0,
+  }));
+  const order = unsorted
+    .map((c, i) => ({ c, i }))
+    .sort((a, b) => b.c.papers - a.c.papers || a.c.name.localeCompare(b.c.name, 'en'));
+  const coAuthors = order.map(o => o.c);
+  const newIndex = new Map(order.map((o, j) => [o.i, j]));
+  const coAuthorPapers = paperPeople.map(list => list.map(i => newIndex.get(i) ?? 0).sort((a, b) => a - b));
+  const newCoAuthors = coAuthors.filter(c => c.firstTime).map(c => c.name);
 
   const mostCitedThisYear = thisYear.length
     ? [...thisYear].sort((a, b) => b.citations - a.citations)[0]
@@ -132,7 +215,9 @@ export function computeYearInReview(author: Author, year: number = CURRENT_YEAR(
     citationsLastYear,
     citationGrowthPct,
     newCoAuthors,
-    coAuthorsThisYear: coAuthorsThisYearSet.size,
+    coAuthorsThisYear: coAuthors.length,
+    coAuthors,
+    coAuthorPapers,
     mostCitedThisYear,
     totalCitations: author.totalCitations ?? 0,
     hIndex: author.hIndex ?? author.metrics?.hIndex ?? 0,
@@ -165,15 +250,17 @@ export function buildHighlights(r: YearInReview): string[] {
     out.push(line);
   }
 
-  if (r.newCoAuthors.length > 0) {
-    const sample = r.newCoAuthors.slice(0, 2).join(' and ');
-    out.push(`${fmt(r.newCoAuthors.length)} first-time ${r.newCoAuthors.length === 1 ? 'co-author' : 'co-authors'}${sample ? `, such as ${sample}` : ''}`);
-  } else if (r.coAuthorsThisYear > 0) {
-    out.push(`${fmt(r.coAuthorsThisYear)} ${r.coAuthorsThisYear === 1 ? 'co-author' : 'co-authors'} on this year's work`);
+  if (r.coAuthorsThisYear > 0) {
+    const sample = r.coAuthors.slice(0, 3).map(c => c.name);
+    const others = r.coAuthorsThisYear - sample.length;
+    let line = `${fmt(r.coAuthorsThisYear)} ${r.coAuthorsThisYear === 1 ? 'co-author' : 'co-authors'} in ${r.year}`;
+    if (sample.length) line += `${others > 0 ? ', including' : ':'} ${joinAnd(sample)}`;
+    if (r.newCoAuthors.length > 0) line += ` (${fmt(r.newCoAuthors.length)} for the first time)`;
+    out.push(line);
   }
 
   if (r.mostCitedThisYear && r.mostCitedThisYear.citations > 0) {
-    out.push(`Most cited ${r.year} paper: "${r.mostCitedThisYear.title}" (${fmt(r.mostCitedThisYear.citations)} ${r.mostCitedThisYear.citations === 1 ? 'citation' : 'citations'})`);
+    out.push(`Most cited ${r.year} paper: "${displayTitle(r.mostCitedThisYear.title)}" (${fmt(r.mostCitedThisYear.citations)} ${r.mostCitedThisYear.citations === 1 ? 'citation' : 'citations'})`);
   }
 
   if (out.length < 3 && r.firstPublicationYear) {

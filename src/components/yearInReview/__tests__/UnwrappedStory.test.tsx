@@ -89,7 +89,7 @@ describe('UnwrappedStory', () => {
     renderStory({ isOwner: false, onUnwrapOwn, onHiddenChange, hidden: ['citations'] });
     for (let i = 0; i < 10; i++) act(() => { vi.advanceTimersByTime(4000); });
     expect(currentSlide()).toBe('summary');
-    expect(screen.getByText('Slide 7 of 7')).toBeInTheDocument();
+    expect(screen.getByText('Slide 8 of 8')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /Unwrap your own year/ }));
     expect(onUnwrapOwn).toHaveBeenCalled();
     fireEvent.click(screen.getByRole('checkbox', { name: 'Career papers' }));

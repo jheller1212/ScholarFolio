@@ -1,8 +1,9 @@
 import { CARD_SIZES, renderYearCardSvg, type CardTheme } from './card';
 import type { YearInReview } from './compute';
 import { embeddedFontCss } from './export';
-import type { StorySlide } from './slides';
-import { bigNumberCqw, slideCopy, STAGE, STORY_STEP_MS, SUMMARY_COPY, valueText, type SlideCopy } from './storyCopy';
+import { fmt, type StorySlide } from './slides';
+import { NETWORK_BOX, NETWORK_LABEL_SIZE, nodeMap, type NetworkLayout } from './network';
+import { bigNumberCqw, nameCloudCqw, slideCopy, STAGE, STORY_STEP_MS, SUMMARY_COPY, titleCqw, valueText, type SlideCopy } from './storyCopy';
 import { blockLayoutFor, stickerFor, stickerPath } from './stickers';
 import { storySkin, type StorySkin } from './storyTheme';
 
@@ -446,6 +447,136 @@ function barsBlock(ctx: CanvasRenderingContext2D, series: NonNullable<SlideCopy[
   };
 }
 
+/** Co-author names flowing left to right, first-timers in the accent with a "new" tag. */
+function nameCloudBlock(ctx: CanvasRenderingContext2D, people: NonNullable<SlideCopy['people']>, more: number, skin: StorySkin, family: string, local: number): Block {
+  const size = nameCloudCqw(people.length + (more ? 1 : 0)) * U;
+  const tagSize = 2.4 * U;
+  const gapX = 2.6 * U;
+  const lh = size * 1.25 + 1.2 * U;
+  const mt = 3 * U;
+  type Item = { text: string; x: number; row: number; w: number; tagW: number; fresh: boolean; muted: boolean; i: number };
+  const items: Item[] = [];
+  let x = 0;
+  let row = 0;
+  const place = (text: string, fresh: boolean, muted: boolean, i: number) => {
+    ctx.font = font(muted ? 600 : 700, size, muted ? SANS : family);
+    setTracking(ctx, 0, size);
+    const tagW = fresh ? (() => { ctx.font = font(700, tagSize, SANS); return ctx.measureText('NEW').width + 2.4 * U + 0.8 * U; })() : 0;
+    ctx.font = font(muted ? 600 : 700, size, muted ? SANS : family);
+    let label = text;
+    while (label.length > 1 && ctx.measureText(label).width + tagW > MAXW) label = label.slice(0, -1);
+    if (label !== text) label = `${label.slice(0, -1)}…`;
+    const w = ctx.measureText(label).width + tagW;
+    if (x > 0 && x + w > MAXW) { x = 0; row++; }
+    items.push({ text: label, x, row, w, tagW, fresh, muted, i });
+    x += w + gapX;
+  };
+  people.forEach((p, i) => place(p.name, p.firstTime, false, i));
+  if (more > 0) place(`+${fmt(more)} more`, false, true, people.length);
+  return {
+    height: mt + (row + 1) * lh,
+    draw: y => {
+      for (const it of items) {
+        const p = entrance(local, at(STAGE.extra + Math.floor(it.i / 2)));
+        withAlpha(ctx, p, () => {
+          const base = y + mt + it.row * lh + size * 0.95 + (1 - p) * 24;
+          ctx.font = font(it.muted ? 600 : 700, size, it.muted ? SANS : family);
+          setTracking(ctx, 0, size);
+          ctx.fillStyle = it.muted ? skin.muted : it.fresh ? skin.accent : skin.text;
+          ctx.fillText(it.text, PAD + it.x, base);
+          if (it.fresh) {
+            const tw = it.tagW - 0.8 * U;
+            const tx = PAD + it.x + it.w - tw;
+            const th = tagSize + 0.8 * U;
+            ctx.fillStyle = skin.accent;
+            ctx.beginPath();
+            ctx.roundRect(tx, base - th + 0.2 * U, tw, th, th / 2);
+            ctx.fill();
+            ctx.font = font(700, tagSize, SANS);
+            setTracking(ctx, 0.06, tagSize);
+            ctx.fillStyle = skin.bg[0];
+            ctx.fillText('NEW', tx + 1.2 * U, base - 0.25 * U);
+          }
+        });
+      }
+    },
+  };
+}
+
+/** The network drawing, from the same layout the story renders as SVG. */
+function networkBlock(ctx: CanvasRenderingContext2D, network: NetworkLayout, skin: StorySkin, local: number): Block {
+  const mt = 3 * U;
+  const side = Math.min(84 * U, MAXW);
+  const k = side / NETWORK_BOX;
+  const byId = nodeMap(network);
+  return {
+    height: mt + side,
+    draw: y => {
+      const ox = (W - side) / 2;
+      const oy = y + mt;
+      const X = (v: number) => ox + v * k;
+      const Y = (v: number) => oy + v * k;
+      const edgesIn = entrance(local, at(STAGE.title));
+      withAlpha(ctx, edgesIn, () => {
+        ctx.strokeStyle = skin.text;
+        ctx.lineCap = 'round';
+        for (const e of network.edges) {
+          const a = byId.get(e.from);
+          const b = byId.get(e.to);
+          if (!a || !b) continue;
+          const owner = e.kind === 'owner';
+          ctx.globalAlpha = edgesIn * (owner ? 0.38 : 0.2);
+          ctx.lineWidth = (owner ? Math.min(1.4, 0.45 + 0.25 * e.weight) : Math.min(1, 0.3 + 0.15 * e.weight)) * k;
+          ctx.beginPath();
+          ctx.moveTo(X(a.x), Y(a.y));
+          ctx.lineTo(X(b.x), Y(b.y));
+          ctx.stroke();
+        }
+      });
+      network.nodes.forEach((n, i) => {
+        const stage = n.id === -1 ? STAGE.title : STAGE.title + 1 + Math.floor(i / 2);
+        const p = entrance(local, at(stage), 620);
+        if (p <= 0) return;
+        const sc = punchScale(p);
+        ctx.save();
+        ctx.globalAlpha = clamp(p * 1.6, 0, 1);
+        ctx.beginPath();
+        ctx.arc(X(n.x), Y(n.y), n.r * k * sc, 0, Math.PI * 2);
+        ctx.fillStyle = n.id === -1 ? skin.text : n.firstTime ? skin.accent : skin.muted;
+        ctx.fill();
+        ctx.lineWidth = (n.id === -1 ? 0.8 : 0.6) * k;
+        ctx.strokeStyle = skin.bg[0];
+        ctx.stroke();
+        if (n.id === -1) {
+          ctx.font = font(700, 3.8 * k * sc, SANS);
+          setTracking(ctx, 0, 1);
+          ctx.textAlign = 'center';
+          ctx.fillStyle = skin.bg[0];
+          ctx.fillText('You', X(n.x), Y(n.y + 1.3));
+          ctx.textAlign = 'left';
+        }
+        ctx.restore();
+      });
+      const labelsIn = entrance(local, at(STAGE.sub));
+      withAlpha(ctx, labelsIn, () => {
+        ctx.font = font(700, NETWORK_LABEL_SIZE * k, SANS);
+        setTracking(ctx, 0, 1);
+        ctx.textAlign = 'center';
+        ctx.lineJoin = 'round';
+        ctx.lineWidth = 0.9 * k;
+        ctx.strokeStyle = skin.bg[0];
+        for (const n of network.nodes) {
+          if (!n.label) continue;
+          ctx.strokeText(n.label, X(n.labelX), Y(n.labelY));
+          ctx.fillStyle = n.firstTime ? skin.accent : skin.text;
+          ctx.fillText(n.label, X(n.labelX), Y(n.labelY));
+        }
+        ctx.textAlign = 'left';
+      });
+    },
+  };
+}
+
 function drawSlideContent(ctx: CanvasRenderingContext2D, fc: FrameContext, slide: Exclude<StorySlide, { id: 'summary' }>, skin: StorySkin, local: number): void {
   const copy = slideCopy(slide, fc.today);
   const heading = skin.serifHeadings ? SERIF : SANS;
@@ -455,13 +586,15 @@ function drawSlideContent(ctx: CanvasRenderingContext2D, fc: FrameContext, slide
 
   blocks.push(plainBlock(ctx, copy.kicker.toUpperCase(), 3.4 * U, { weight: 600, family: SANS, color: skin.muted, stage: 0, local, mt: 0, maxLines: 1, tracking: 0.12, lh: 1.6 }));
   blocks.push(wordBlock(ctx, copy.pre, 7.6 * U, skin.text, STAGE.pre, local));
-  if (copy.title) blocks.push(plainBlock(ctx, `“${copy.title}”`, 7.4 * U, { weight: 700, family: heading, color: skin.text, stage: STAGE.title, local, mt: 2 * U, lh: 1.1, maxLines: 5 }));
-  blocks.push(numberBlock(ctx, copy, skin, local, copy.valuePrefix ? 4 * U : 1 * U));
-  if (copy.post && !copy.valuePrefix) blocks.push(wordBlock(ctx, copy.post, 7.6 * U, skin.text, STAGE.post, local, 1 * U));
+  if (copy.title) blocks.push(plainBlock(ctx, `“${copy.title}”`, titleCqw(copy.title) * U, { weight: 700, family: heading, color: skin.text, stage: STAGE.title, local, mt: 2 * U, lh: 1.12, maxLines: 24 }));
+  if (copy.value !== null) blocks.push(numberBlock(ctx, copy, skin, local, copy.valuePrefix ? 4 * U : 1 * U));
+  if (copy.post && !copy.valuePrefix && copy.value !== null) blocks.push(wordBlock(ctx, copy.post, 7.6 * U, skin.text, STAGE.post, local, 1 * U));
   if (copy.stat) blocks.push(plainBlock(ctx, `${copy.stat.label} ${valueText({ ...copy, valueText: undefined }, copy.stat.value)}.`, 9 * U, { weight: 700, family: SANS, color: skin.accent, stage: STAGE.sub - 2, local, mt: 2 * U, lh: 1.05, tracking: -0.03 }));
   if (copy.sub) blocks.push(plainBlock(ctx, copy.sub, 4.8 * U, { weight: 500, family: SANS, color: skin.muted, stage: STAGE.sub, local, mt: 3.5 * U, lh: 1.35 }));
-  if (copy.names?.length) {
-    copy.names.forEach((n, i) => blocks.push(plainBlock(ctx, n, 6 * U, { weight: 700, family: heading, color: skin.text, stage: STAGE.extra + i * 3, local, mt: i === 0 ? 2 * U : 1 * U, lh: 1.2, maxLines: 1 })));
+  if (copy.people?.length) {
+    blocks.push(nameCloudBlock(ctx, copy.people, copy.more ?? 0, skin, heading, local));
+  } else if (copy.network) {
+    blocks.push(networkBlock(ctx, copy.network, skin, local));
   } else if (copy.series?.length) {
     blocks.push(barsBlock(ctx, copy.series, skin, local));
   }

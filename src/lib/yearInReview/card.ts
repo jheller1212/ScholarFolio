@@ -197,11 +197,7 @@ function stats(r: YearInReview): Stat[] {
   if (r.citationsThisYear !== null) {
     out.push({ value: fmt(r.citationsThisYear), label: `citations in ${r.year}${sofar}` });
   }
-  if (r.newCoAuthors.length > 0) {
-    out.push({ value: fmt(r.newCoAuthors.length), label: `first-time co-author${r.newCoAuthors.length === 1 ? '' : 's'}` });
-  } else {
-    out.push({ value: fmt(r.coAuthorsThisYear), label: `co-author${r.coAuthorsThisYear === 1 ? '' : 's'} this year` });
-  }
+  out.push({ value: fmt(r.coAuthorsThisYear), label: `co-author${r.coAuthorsThisYear === 1 ? '' : 's'} this year` });
   return out;
 }
 
@@ -271,18 +267,42 @@ function identity(c: Ctx, y: number, nameSize: number, affSize: number, maxNameL
   return { parts, y };
 }
 
+/** Font steps for a highlight that does not fit two lines: smaller, more lines. */
+const HIGHLIGHT_STEPS: Array<{ scale: number; lines: number }> = [
+  { scale: 1, lines: 2 },
+  { scale: 0.88, lines: 3 },
+  { scale: 0.78, lines: 4 },
+  { scale: 0.7, lines: 5 },
+  { scale: 0.62, lines: 6 },
+];
+
+/**
+ * A highlight shown whole (a paper title is never cut): the largest step at
+ * which it wraps without truncation into the lines allowed and the height
+ * left. Null when no step fits the height; the caller then drops the line.
+ */
+export function fitHighlight(text: string, maxW: number, size: number, height: number): { lines: string[]; size: number } | null {
+  for (const st of HIGHLIGHT_STEPS) {
+    const s = size * st.scale;
+    const lines = fitLines(text, maxW, s, {}, 99);
+    if (lines.length <= st.lines && lines.length * s * 1.25 <= height) return { lines, size: s };
+  }
+  return null;
+}
+
 /** Bulleted highlights from y, stopping before `limit`. */
 function highlightList(c: Ctx, lines: string[], y: number, x: number, maxW: number, size: number, limit: number, gap: number, bullet: 'dot' | 'square'): { parts: string[]; y: number } {
   const { pal, ex } = c;
   const parts: string[] = [];
   for (const line of lines) {
-    const wrapped = fitLines(line, maxW, size, {}, 2);
-    const needed = wrapped.length * size * 1.25;
-    if (y + needed > limit) break;
+    const fit = fitHighlight(line, maxW, size, limit - y);
+    if (!fit) break;
+    const { lines: wrapped, size: lineSize } = fit;
+    const needed = wrapped.length * lineSize * 1.25;
     parts.push(bullet === 'dot'
-      ? `<circle cx="${r1(x - 22)}" cy="${r1(y - size * 0.35)}" r="6" fill="${pal.accent}"/>`
-      : `<rect x="${r1(x - 28)}" y="${r1(y - size * 0.62)}" width="12" height="12" fill="${pal.accent}"/>`);
-    parts.push(textLines(wrapped, x, y, size, { family: SANS, weight: 400, fill: ex.soft, lineHeight: size * 1.25 }));
+      ? `<circle cx="${r1(x - 22)}" cy="${r1(y - lineSize * 0.35)}" r="6" fill="${pal.accent}"/>`
+      : `<rect x="${r1(x - 28)}" y="${r1(y - lineSize * 0.62)}" width="12" height="12" fill="${pal.accent}"/>`);
+    parts.push(textLines(wrapped, x, y, lineSize, { family: SANS, weight: 400, fill: ex.soft, lineHeight: lineSize * 1.25 }));
     y += needed + gap;
   }
   return { parts, y };

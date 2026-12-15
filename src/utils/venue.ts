@@ -65,3 +65,28 @@ export function normalizeVenueName(name: string): string {
     .replace(/^the\s+/, '');
   return VENUE_ABBREVIATIONS[base] ?? base;
 }
+
+/** Working papers, preprints and conference abstracts: not a formal publication. */
+const INFORMAL_VENUE = /\b(ssrn|arxiv|biorxiv|medrxiv|research ?square|preprints?|netspar|nber|working papers?|discussion papers?|mimeo|conferen\w*|congress|symposium|abstracts?|workshop)\b/i;
+const FORMAL_TYPES = new Set(['article', 'review', 'book-chapter']);
+
+/**
+ * Whether a venue string looks like a formal publication: it carries volume,
+ * issue, page or article-number style numbers besides the year
+ * ("Journal of Service Research 28 (4), 614-633, 2025",
+ * "Journal of Purchasing and Supply Management, 101012, 2025"). Preprints,
+ * working papers, conference abstracts and venues with only a year do not.
+ */
+export function isFormallyPublishedVenue(venue: string | undefined | null): boolean {
+  const v = (venue ?? '').trim();
+  if (!v || INFORMAL_VENUE.test(v)) return false;
+  const withoutYears = v.replace(/\b(19|20)\d{2}\b/g, ' ');
+  return /\b\d+\b/.test(withoutYears);
+}
+
+/** A publication that counts as a formal, published item: by OpenAlex work
+ *  type when it is article/review/book-chapter, otherwise by its venue. */
+export function isFormallyPublished(pub: { venue?: string; type?: string }): boolean {
+  if (pub.type && FORMAL_TYPES.has(pub.type)) return true;
+  return isFormallyPublishedVenue(pub.venue);
+}

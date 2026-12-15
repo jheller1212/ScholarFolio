@@ -19,7 +19,7 @@ function author(over: Partial<Author> = {}): Author {
     hIndex: 7,
     totalCitations: 98765,
     publications: [
-      pub({ title: 'Old paper', year: YEAR - 2, authors: ['Ada Lovelace', 'Charles Babbage'], citations: 50 }),
+      pub({ title: 'Old paper', year: YEAR - 2, authors: ['Ada Lovelace', 'Charles Babbage'], venue: 'Journal of Engines 12 (3), 45-67, ' + (YEAR - 2), citations: 50 }),
       pub({ title: 'Notes on the analytical engine with an extremely long and descriptive title that keeps going', year: YEAR, authors: ['Ada Lovelace', 'Mary Somerville'], venue: 'Journal of Engines', citations: 31 }),
       pub({ title: 'Second', year: YEAR, authors: ['Ada Lovelace', 'Luigi Menabrea'], venue: 'Journal of Engines', citations: 3 }),
     ],
