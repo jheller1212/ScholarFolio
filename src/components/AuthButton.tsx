@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { LogIn, User, X, Eye, EyeOff } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
@@ -6,6 +6,8 @@ import { supabase } from '../lib/supabase';
 import { startOrcidSignIn } from '../lib/orcidSignIn';
 import { setPendingEmailConsent, clearPendingEmailConsent } from '../lib/emailPreferences';
 import { AuthLegalNotice } from './AuthLegalNotice';
+import { OPEN_AUTH_EVENT, type OpenAuthDetail } from '../lib/openAuth';
+import { trackEvent } from '../lib/analytics';
 import { OrcidIcon } from './OrcidIcon';
 import { DIGEST_SIGNUP_LABEL } from '../lib/digestConsent';
 import { MONTHLY_FREE_LOOKUPS } from '../lib/constants';
@@ -27,7 +29,6 @@ export function AuthButton() {
   const closeModal = () => setShowModal(false);
   const cardRef = useFocusTrap(closeModal, showModal);
 
-  if (loading) return null;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -88,6 +89,20 @@ export function AuthButton() {
     setShowModal(true);
   };
 
+  // Other parts of the page ("Create free account" on the landing page, the
+  // year-in-review story) open this dialog through a window event.
+  useEffect(() => {
+    const onOpen = (e: Event) => {
+      const detail = (e as CustomEvent<OpenAuthDetail>).detail;
+      trackEvent('signup_prompt_click', { context: detail?.context ?? 'unknown', signUp: detail?.signUp ?? true });
+      openModal(detail?.signUp ?? true);
+    };
+    window.addEventListener(OPEN_AUTH_EVENT, onOpen);
+    return () => window.removeEventListener(OPEN_AUTH_EVENT, onOpen);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- openModal only resets local form state
+  }, []);
+
+  if (loading) return null;
   if (user) {
     return null;
   }
@@ -97,14 +112,15 @@ export function AuthButton() {
       <div className="flex items-center gap-2">
         <button
           onClick={() => openModal(false)}
-          className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-[#2d7d7d] hover:bg-[#eaf4f4] rounded-lg transition-colors"
+          aria-label="Sign in"
+          className="flex items-center gap-1.5 px-2 sm:px-3 py-1.5 min-h-[40px] sm:min-h-0 text-xs font-medium text-[#1f5c5c] dark:text-[#5bbdbd] hover:bg-[#eaf4f4] dark:hover:bg-[#2d7d7d]/20 rounded-lg transition-colors"
         >
-          <LogIn className="h-3.5 w-3.5" />
-          Sign in
+          <LogIn className="h-4 w-4 sm:h-3.5 sm:w-3.5" aria-hidden="true" />
+          <span className="hidden sm:inline">Sign in</span>
         </button>
         <button
           onClick={() => openModal(true)}
-          className="hidden sm:flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-white bg-[#2d7d7d] hover:bg-[#1f5c5c] rounded-lg transition-colors"
+          className="flex items-center gap-1.5 px-3 py-1.5 min-h-[40px] sm:min-h-0 text-xs font-medium text-white bg-[#2d7d7d] hover:bg-[#1f5c5c] rounded-lg transition-colors"
           title={`Free account: ${MONTHLY_FREE_LOOKUPS} fresh lookups a month and a permanent profile URL`}
         >
           Sign up

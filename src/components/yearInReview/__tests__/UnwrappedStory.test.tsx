@@ -6,6 +6,7 @@ import { storySlideMs } from '../../../lib/yearInReview/video';
 import { buildStorySlides } from '../../../lib/yearInReview/slides';
 
 vi.mock('../../../lib/analytics', () => ({ trackEvent: vi.fn() }));
+vi.mock('../../../contexts/AuthContext', () => ({ useAuth: () => ({ user: null }) }));
 vi.mock('../../../lib/yearInReview/export', async importOriginal => ({
   ...(await importOriginal<typeof import('../../../lib/yearInReview/export')>()),
   embeddedFontCss: () => Promise.resolve(''),

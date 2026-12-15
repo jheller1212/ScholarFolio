@@ -10,6 +10,8 @@ import { SUMMARY_COPY } from '../../lib/yearInReview/storyCopy';
 import { suggestedTheme } from '../../lib/yearInReview/storyTheme';
 import { buildTimeline, canRecordVideo, recordStoryVideo, RecordingCancelled, videoFileName } from '../../lib/yearInReview/video';
 import { trackEvent } from '../../lib/analytics';
+import { useAuth } from '../../contexts/AuthContext';
+import { openAuthDialog } from '../../lib/openAuth';
 import { ThemePicker } from './ThemePicker';
 
 interface StorySummaryProps {
@@ -46,6 +48,7 @@ type Busy = null | 'image' | 'video' | SharePlatform | 'native';
 /** The closing slide: share first, then downloads, then the fine print. */
 export function StorySummary(props: StorySummaryProps) {
   const { review, slides, allSlides, hidden, onHiddenChange, theme, onThemeChange, profileUrl, urlLabel, sourceLabel, onReplay, isOwner, onUnwrapOwn, onBusyChange } = props;
+  const { user } = useAuth();
   const [fontCss, setFontCss] = useState('');
   const [busy, setBusy] = useState<Busy>(null);
   const [progress, setProgress] = useState(0);
@@ -298,6 +301,18 @@ export function StorySummary(props: StorySummaryProps) {
           </details>
         )}
 
+        {!user && (
+          <p className="text-center text-sm text-[color:var(--s-muted)]">
+            Keep this at your own link and fix anything that is off.{' '}
+            <button
+              type="button"
+              onClick={() => openAuthDialog({ signUp: true, context: isOwner === false ? 'story-visitor' : 'story' })}
+              className="font-semibold underline underline-offset-2 text-[color:var(--s-text)] min-h-[40px]"
+            >
+              Create a free account
+            </button>
+          </p>
+        )}
         <button type="button" onClick={onReplay} disabled={disabled} className="mx-auto flex min-h-[40px] items-center gap-1.5 text-sm font-semibold opacity-80 hover:opacity-100">
           <RotateCcw className="h-4 w-4" aria-hidden="true" /> Replay
         </button>
