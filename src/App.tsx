@@ -175,6 +175,8 @@ function AppContent() {
   const [loading, setLoading] = useState(false);
   const [data, setData] = useState<Author | null>(null);
   const [profileUrl, setProfileUrl] = useState<string | null>(null);
+  // The resolved id of the open profile: a Scholar id or "openalex:<id>".
+  const [profileId, setProfileId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [showError, setShowError] = useState(false);
   const [errorCode, setErrorCode] = useState<string | null>(null);
@@ -355,6 +357,7 @@ function AppContent() {
       // Landing page (or an unknown path): drop the profile that was on screen.
       setData(null);
       setProfileUrl(null);
+      setProfileId(null);
       setError(null);
       setShowError(false);
       requestInProgressRef.current = false;
@@ -515,6 +518,7 @@ function AppContent() {
       };
 
       setProfileUrl(url);
+      setProfileId(userId);
       // Mark field-normalized metrics as loading so the metrics tab can show a
       // skeleton for that section while the (async) OpenAlex fetch runs.
       setData({ ...sanitizedData, fieldMetricsLoading: true });
@@ -642,6 +646,7 @@ function AppContent() {
   const handleReset = useCallback(() => {
     setData(null);
     setProfileUrl(null);
+    setProfileId(null);
     setError(null);
     setLoading(false);
     requestInProgressRef.current = false;
@@ -713,6 +718,7 @@ function AppContent() {
           <ProfileView
             data={data}
             profileUrl={profileUrl}
+            profileId={profileId}
             loading={loading}
             error={error}
             onSearch={handleSearch}

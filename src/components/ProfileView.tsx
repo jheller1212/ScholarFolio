@@ -49,6 +49,8 @@ import packageJson from '../../package.json';
 interface ProfileViewProps {
   data: Author | null;
   profileUrl?: string | null;
+  /** Resolved profile id (Scholar id or "openalex:<id>"); the most reliable source. */
+  profileId?: string | null;
   loading: boolean;
   error: string | null;
   onSearch: (url: string) => void;
@@ -73,6 +75,7 @@ type TabId = typeof tabs[number]['id'];
 export function ProfileView({
   data,
   profileUrl,
+  profileId,
   onSearch,
   onReset,
   socialLinks,
@@ -134,10 +137,11 @@ export function ProfileView({
   // OpenAlex fallback profiles use an "openalex:<id>" token, not a Scholar id —
   // treat them as having no scholarId so Scholar-only features (embed, claim,
   // "view on Google Scholar") stay hidden rather than pointing at a bad id.
-  const rawUserId = new URLSearchParams(window.location.search).get('user')
+  const rawUserId = profileId
+    || new URLSearchParams(window.location.search).get('user')
     || (profileUrl && profileUrl.startsWith('http') ? new URL(profileUrl).searchParams.get('user') : null)
     || '';
-  const isOpenAlexProfile = rawUserId.startsWith('openalex:') || (!!profileUrl && profileUrl.startsWith('openalex:'));
+  const isOpenAlexProfile = rawUserId.startsWith('openalex:') || (!profileId && !!profileUrl && profileUrl.startsWith('openalex:'));
   const scholarId = isOpenAlexProfile ? '' : rawUserId;
   // Identity for claiming/correcting — works for both Scholar (bare id) and
   // OpenAlex ("openalex:<id>"). ORCID verification makes claiming safe for both.
