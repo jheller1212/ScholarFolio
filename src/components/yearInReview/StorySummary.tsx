@@ -5,7 +5,7 @@ import { renderYearCardSvg, type CardTheme } from '../../lib/yearInReview/card';
 import { cardFileName, downloadBlob, embeddedFontCss, renderYearCardPng } from '../../lib/yearInReview/export';
 import { canShareVideoFile, shareYearInReview, type SharePlatform } from '../../lib/yearInReview/share';
 import { yearInReviewLink, type CampaignSource } from '../../lib/yearInReview/links';
-import { HIDEABLE_SLIDES, serializeHidden, type StorySlide, type StorySlideId } from '../../lib/yearInReview/slides';
+import { HIDEABLE_SLIDES, serializeHidden, videoStorySlides, type StorySlide, type StorySlideId } from '../../lib/yearInReview/slides';
 import { SUMMARY_COPY } from '../../lib/yearInReview/storyCopy';
 import { suggestedTheme } from '../../lib/yearInReview/storyTheme';
 import { buildTimeline, canRecordVideo, recordStoryVideo, RecordingCancelled, videoFileName } from '../../lib/yearInReview/video';
@@ -223,7 +223,7 @@ export function StorySummary(props: StorySummaryProps) {
   const heroAlt = `${btn} min-h-[52px] w-full px-4 text-base bg-[var(--s-accent)] text-[color:var(--s-bg1)] shadow-lg hover:scale-[1.02]`;
   const ghost = `${btn} min-h-[44px] px-3 text-sm border border-[color:var(--s-muted)] bg-[var(--s-bg1)] text-[color:var(--s-text)] hover:bg-[var(--s-bg2)]`;
   const chip = (on: boolean) => `min-h-[40px] rounded-full border px-3 text-xs font-semibold ${on ? 'border-[color:var(--s-text)] bg-[var(--s-text)] text-[color:var(--s-bg1)]' : 'border-[color:var(--s-muted)] bg-[var(--s-bg1)] text-[color:var(--s-text)]'}`;
-  const durationS = Math.round(buildTimeline(slides).totalMs / 1000);
+  const durationS = Math.round(buildTimeline(videoStorySlides(slides)).totalMs / 1000);
 
   const unwrapButton = onUnwrapOwn && (
     <button type="button" onClick={onUnwrapOwn} disabled={disabled} className={knownVisitor ? hero : heroAlt}>

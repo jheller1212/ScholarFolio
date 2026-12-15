@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { prefersReducedMotion } from '../../lib/motion';
-import { buildStorySlides, exampleReview, type StorySlide } from '../../lib/yearInReview/slides';
+import { buildStorySlides, exampleReview, NON_VIDEO_SLIDES, type StorySlide } from '../../lib/yearInReview/slides';
 import { skinVars, storySkin } from '../../lib/yearInReview/storyTheme';
 import type { CardTheme } from '../../lib/yearInReview/card';
 import { StoryBackdrop, StoryChrome, StorySlideView } from './StorySlideView';
@@ -15,7 +15,8 @@ const THEMES: CardTheme[] = ['vivid', 'dark', 'sport', 'light'];
  */
 export function StoryPreview({ className = '' }: { className?: string }) {
   const slides = useMemo(
-    () => buildStorySlides(exampleReview()).filter((s): s is Exclude<StorySlide, { id: 'summary' }> => s.id !== 'summary'),
+    // The quiz is interactive; the looping preview shows the rest.
+    () => buildStorySlides(exampleReview()).filter((s): s is Exclude<StorySlide, { id: 'summary' }> => s.id !== 'summary' && !NON_VIDEO_SLIDES.includes(s.id)),
     []
   );
   const reduced = useMemo(() => prefersReducedMotion(), []);

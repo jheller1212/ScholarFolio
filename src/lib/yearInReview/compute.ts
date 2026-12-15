@@ -1,7 +1,25 @@
 import type { Author, Publication } from '../../types/scholar';
-import { coAuthorsOf, isSameAuthor, normalizeName, parseName } from '../../utils/authorIdentity';
+import { coAuthorsOf } from '../../utils/authorIdentity';
 import { cleanOwnerName } from '../../utils/coAuthorCounts';
 import { isFormallyPublished, venueDisplayName } from '../../utils/venue';
+import {
+  buildQuiz,
+  careerSeries,
+  coAuthorCards,
+  publicationStreak,
+  researcherArchetype,
+  topVenues,
+  trophyCase,
+  yearAsBook,
+  type Archetype,
+  type BookTitle,
+  type CareerYear,
+  type CoAuthorCard,
+  type Quiz,
+  type TopVenues,
+  type Trophy,
+} from './insights';
+import { PersonIndex, surnameKey } from './people';
 
 /**
  * "Year in review": a researcher's year, Spotify-Wrapped style, computed from
@@ -60,6 +78,22 @@ export interface YearInReview {
   /** The co-author on the most of the researcher's papers, career-wide
    *  (at least two shared papers). */
   loyalCoAuthor: LoyalCoAuthor | null;
+  /** Career co-authors as trading cards, most shared papers first (full list). */
+  coAuthorCards: CoAuthorCard[];
+  /** The researcher's playful primary type, from their own record. */
+  archetype: Archetype | null;
+  /** Consecutive years ending in `year` with at least one paper. */
+  streak: number;
+  /** Up to four achievements. */
+  trophies: Trophy[];
+  /** Venues used most, this year or career-wide (full list). */
+  topVenues: TopVenues | null;
+  /** Papers and citations per year since the first paper ([] for short careers). */
+  careerSeries: CareerYear[];
+  /** Guess-first quiz before the most-cited reveal. */
+  quiz: Quiz | null;
+  /** The year as a book title, from its paper titles. */
+  book: BookTitle | null;
 }
 
 export interface LoyalCoAuthor {
@@ -134,40 +168,6 @@ export function displayTitle(title: string): string {
   const cut = t.slice(0, MAX_TITLE_CHARS - 1);
   const atWord = cut.lastIndexOf(' ');
   return `${(atWord > MAX_TITLE_CHARS * 0.8 ? cut.slice(0, atWord) : cut).replace(/[\s,;:.]+$/, '')}…`;
-}
-
-/** Surname key used to bucket names before the (slower) variant comparison. */
-function surnameKey(name: string): string {
-  return parseName(normalizeName(name)).last;
-}
-
-/**
- * Distinct people among `names`, merging spelling variants ("M. Okafor" and
- * "Maria Okafor") with the shared author-identity rules. The fullest spelling
- * is kept for display.
- */
-class PersonIndex {
-  private readonly buckets = new Map<string, number[]>();
-  readonly names: string[] = [];
-
-  find(name: string): number {
-    for (const i of this.buckets.get(surnameKey(name)) ?? []) {
-      if (isSameAuthor(this.names[i], name)) return i;
-    }
-    return -1;
-  }
-
-  add(name: string): number {
-    const found = this.find(name);
-    if (found >= 0) {
-      if (name.length > this.names[found].length) this.names[found] = name;
-      return found;
-    }
-    const key = surnameKey(name);
-    const i = this.names.push(name) - 1;
-    this.buckets.set(key, [...(this.buckets.get(key) ?? []), i]);
-    return i;
-  }
 }
 
 /**
@@ -336,6 +336,14 @@ export function computeYearInReview(author: Author, year: number = CURRENT_YEAR(
     academicAge: academicAgeOf(firstPublicationYear, year),
     evergreenPaper: findEvergreenPaper(pubs, year),
     loyalCoAuthor: findLoyalCoAuthor(pubs, owner, year),
+    coAuthorCards: coAuthorCards(pubs, owner, year),
+    archetype: researcherArchetype(pubs, owner, year, graph),
+    streak: publicationStreak(pubs, year),
+    trophies: trophyCase({ pubs, year, totalCitations: author.totalCitations ?? 0, graph, firsts, partial }),
+    topVenues: topVenues(pubs, year),
+    careerSeries: careerSeries(pubs, graph, year),
+    quiz: buildQuiz(pubs, year),
+    book: yearAsBook(pubs, year),
   };
   review.highlights = buildHighlights(review);
   return review;

@@ -65,14 +65,14 @@ describe('UnwrappedStory', () => {
     expect(currentSlide()).toBe('published');
     expect(screen.getByText('Tap for more')).toBeInTheDocument();
     tap(300);
-    expect(currentSlide()).toBe('academicAge');
+    expect(currentSlide()).toBe('book');
   });
 
   it('goes forward and back with the arrow keys and stays on the first slide', () => {
     renderStory();
     fireEvent.keyDown(document, { key: 'ArrowRight' });
     fireEvent.keyDown(document, { key: 'ArrowRight' });
-    expect(currentSlide()).toBe('academicAge');
+    expect(currentSlide()).toBe('book');
     fireEvent.keyDown(document, { key: 'ArrowLeft' });
     expect(currentSlide()).toBe('published');
     fireEvent.keyDown(document, { key: 'ArrowLeft' });
@@ -82,7 +82,7 @@ describe('UnwrappedStory', () => {
 
   it('stops on the summary slide with the share options', () => {
     renderStory();
-    for (let i = 0; i < 12; i++) fireEvent.keyDown(document, { key: 'ArrowRight' });
+    for (let i = 0; i < 20; i++) fireEvent.keyDown(document, { key: 'ArrowRight' });
     expect(currentSlide()).toBe('summary');
     expect(screen.getByRole('heading', { name: "That's a wrap on 2026." })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Download image/ })).toBeInTheDocument();
@@ -100,9 +100,9 @@ describe('UnwrappedStory', () => {
     const onUnwrapOwn = vi.fn();
     const onHiddenChange = vi.fn();
     renderStory({ isOwner: false, onUnwrapOwn, onHiddenChange, hidden: ['citations'] });
-    for (let i = 0; i < 12; i++) fireEvent.keyDown(document, { key: 'ArrowRight' });
+    for (let i = 0; i < 20; i++) fireEvent.keyDown(document, { key: 'ArrowRight' });
     expect(currentSlide()).toBe('summary');
-    expect(screen.getByText('Slide 10 of 10')).toBeInTheDocument();
+    expect(screen.getByText('Slide 16 of 16')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /Unwrap your own year/ }));
     expect(onUnwrapOwn).toHaveBeenCalled();
     fireEvent.click(screen.getByRole('checkbox', { name: 'Career papers' }));

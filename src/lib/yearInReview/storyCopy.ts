@@ -1,6 +1,7 @@
-import type { CoAuthorThisYear, Milestone } from './compute';
-import type { NetworkLayout } from './network';
 import { firstName, fmt, plural, type StorySlide } from './slides';
+import type { CoAuthorThisYear, Milestone } from './compute';
+import type { Archetype, ArchetypeId, CareerYear, CoAuthorCard, Trophy } from './insights';
+import type { NetworkLayout } from './network';
 
 /**
  * Every word of the story, in one place. Second person, short, a little
@@ -10,6 +11,11 @@ import { firstName, fmt, plural, type StorySlide } from './slides';
  * video say exactly the same thing.
  */
 export interface StoryStat { value: number; label: string }
+
+export interface StoryListItem { label: string; detail: string; tag?: string }
+
+/** The full list behind a list slide, for the "See all" overlay. */
+export interface Receipts { title: string; items: StoryListItem[] }
 
 export interface SlideCopy {
   /** Small label above the punchline, e.g. "Citations · 2026". */
@@ -43,6 +49,18 @@ export interface SlideCopy {
   /** Secondary stat shown under the number (career h-index). */
   stat?: StoryStat;
   series?: Array<{ year: number; citations: number }>;
+  /** Show `title` as is, without quotation marks (a type, a book title). */
+  plainTitle?: boolean;
+  /** A short list (trophies, venues): a bold label and a quieter detail. */
+  items?: StoryListItem[];
+  /** Number the list items (venues, most papers first). */
+  numbered?: boolean;
+  /** Co-author trading cards. */
+  cards?: CoAuthorCard[];
+  /** Papers and citations per year (time machine). */
+  career?: CareerYear[];
+  /** Quiz options (paper titles) and the index of the right one. */
+  quiz?: { options: string[]; answer: number; right: string; wrong: string };
   /** Everything above as one plain sentence, for screen readers. */
   sentence: string;
 }
@@ -75,6 +93,99 @@ export function evergreenLine(age: number): string {
   return age >= 20
     ? 'Older than some of the people citing it.'
     : 'Aging like a good dataset: still useful, still being reused.';
+}
+
+/** Name and cheeky line per researcher type. Every one is a compliment. */
+export const ARCHETYPE_COPY: Record<ArchetypeId, { name: string; line: string }> = {
+  'team-player': { name: 'The Team Player', line: 'Your acknowledgements section could use its own appendix.' },
+  'lone-scholar': { name: 'The Lone Scholar', line: 'No co-author to blame. No co-author to share the glory with, either.' },
+  'venue-loyalist': { name: 'The Venue Loyalist', line: 'The editors know your name. Possibly your coffee order.' },
+  explorer: { name: 'The Explorer', line: 'Every journal a new country. Your passport is running out of pages.' },
+  'slow-burner': { name: 'The Slow Burner', line: 'Your work ages like a classic. Readers keep finding it.' },
+  sprinter: { name: 'The Sprinter', line: 'Your new papers left the starting blocks fast.' },
+  'steady-hand': { name: 'The Steady Hand', line: 'Year in, year out. Reviewer 2 has learned to expect you.' },
+  craftsperson: { name: 'The Craftsperson', line: 'Every paper built to last. Footnotes included.' },
+};
+
+/** The reason behind the type, built only from the researcher's own numbers. */
+export function archetypeReason(a: Archetype): string {
+  switch (a.id) {
+    case 'team-player': return `${fmt(a.n)} different co-authors across ${fmt(a.of)} ${plural(a.of, 'paper', 'papers')}.`;
+    case 'lone-scholar': return `${fmt(a.n)} of your ${fmt(a.of)} papers are yours alone.`;
+    case 'venue-loyalist': return `${fmt(a.n)} of your ${fmt(a.of)} papers appeared in ${a.venue ?? 'one venue'}.`;
+    case 'explorer': return `${fmt(a.n)} different venues across ${fmt(a.of)} papers.`;
+    case 'slow-burner': return `Papers at least five years old hold ${a.n}% of your citations, and your yearly count is at its high.`;
+    case 'sprinter': return `Your papers from the last three years already hold ${a.n}% of your citations.`;
+    case 'steady-hand': return a.since ? `Papers in ${fmt(a.n)} of ${fmt(a.of)} years, ${a.since} to ${a.since + a.of - 1}.` : `Papers in ${fmt(a.n)} of ${fmt(a.of)} years.`;
+    case 'craftsperson': return `${fmt(a.n)} ${plural(a.n, 'paper', 'papers')} so far, each one made with care.`;
+  }
+}
+
+/** A playful line for a publishing streak. */
+export function streakLine(years: number): string {
+  if (years >= 10) return 'Double digits. Your CV has never heard of a gap year.';
+  if (years >= 5) return 'Not one year off. Reviewer 2 has stopped being surprised.';
+  return 'Long enough to call it a habit. A good one.';
+}
+
+const FIRST_LABEL: Record<Milestone, string> = {
+  'first-paper': 'First paper',
+  'first-solo': 'First solo paper',
+  'first-citations': 'First citations',
+};
+
+function shortTitle(title: string, max = 70): string {
+  const t = title.trim().replace(/\s+/g, ' ');
+  if (t.length <= max) return t;
+  const cut = t.slice(0, max - 1);
+  const at = cut.lastIndexOf(' ');
+  return `${(at > max * 0.6 ? cut.slice(0, at) : cut).replace(/[\s,;:.]+$/, '')}…`;
+}
+
+/** One trophy as a list item. */
+export function trophyItem(t: Trophy, year: number): StoryListItem {
+  switch (t.kind) {
+    case 'citations':
+      return t.thisYear
+        ? { label: `${fmt(t.threshold)} citations`, detail: `Crossed in ${year}` }
+        : { label: `${fmt(t.threshold)}+ citations`, detail: 'All-time, and counting' };
+    case 'papers': return { label: `${fmt(t.threshold)} papers`, detail: `Reached in ${year}` };
+    case 'ranked': return { label: 'Ranked journal', detail: t.venue };
+    case 'first': return { label: FIRST_LABEL[t.milestone], detail: String(year) };
+    case 'paper': return { label: `A ${fmt(t.threshold)}-citation paper`, detail: `“${shortTitle(t.title)}”` };
+  }
+}
+
+export const QUIZ_COPY = {
+  hint: 'Tap your guess.',
+  right: 'Spot on. You know your readers.',
+  wrong: 'Close! Your readers had other ideas.',
+};
+
+/** The full list behind a list slide ("See all"); null for other slides. */
+export function slideReceipts(slide: StorySlide): Receipts | null {
+  switch (slide.id) {
+    case 'coauthors':
+      return {
+        title: `All ${fmt(slide.count)} ${plural(slide.count, 'co-author', 'co-authors')} in ${slide.year}`,
+        items: slide.everyone.map(p => ({ label: p.name, detail: `${fmt(p.papers)} shared ${plural(p.papers, 'paper', 'papers')}`, tag: p.firstTime ? 'new' : undefined })),
+      };
+    case 'cards':
+      return {
+        title: 'Every co-author, all-time',
+        items: slide.all.map(c => ({
+          label: c.name,
+          detail: [`${fmt(c.papers)} ${plural(c.papers, 'paper', 'papers')}`, `${fmt(c.citations)} ${plural(c.citations, 'citation', 'citations')}`, c.since ? `since ${c.since}` : ''].filter(Boolean).join(' · '),
+        })),
+      };
+    case 'venues':
+      return {
+        title: slide.scope === 'year' ? `Every venue in ${slide.year}` : 'Every venue, all-time',
+        items: slide.all.map(v => ({ label: v.name, detail: `${fmt(v.papers)} ${plural(v.papers, 'paper', 'papers')}` })),
+      };
+    default:
+      return null;
+  }
 }
 
 export const SUMMARY_COPY = {
@@ -336,6 +447,138 @@ export function slideCopy(slide: Exclude<StorySlide, { id: 'summary' }>, today: 
         post,
         sub,
         sentence: joinSentence([`${pre} ${fmt(slide.papers)} ${post}`, sub]),
+      };
+    }
+    case 'book': {
+      const pre = `If your ${slide.year} were a book, it would be called`;
+      const sub = 'Coming soon to a reading list near you.';
+      const note = `Based on your ${fmt(slide.papers)} paper titles from ${slide.year}.`;
+      return {
+        kicker: `${slide.year}, the book`,
+        pre,
+        title: slide.title,
+        plainTitle: true,
+        value: null,
+        countUp: false,
+        valueSize: 'large',
+        sub,
+        note,
+        sentence: joinSentence([`${pre} ${slide.title}.`, sub, note]),
+      };
+    }
+    case 'timeMachine': {
+      const first = slide.series[0]?.year ?? slide.year;
+      const pre = `${first} to ${slide.year}, year by year:`;
+      const sub = 'Every bar is a year. Some had more coffee than others.';
+      let busiest: CareerYear | null = null;
+      for (const c of slide.series) if (c.papers > 0 && (!busiest || c.papers >= busiest.papers)) busiest = c;
+      const note = busiest ? `Busiest year: ${busiest.year}, with ${fmt(busiest.papers)} ${plural(busiest.papers, 'paper', 'papers')}.` : undefined;
+      const papers = slide.series.reduce((n, c) => n + c.papers, 0);
+      return {
+        kicker: 'Time machine',
+        pre,
+        value: null,
+        countUp: false,
+        valueSize: 'large',
+        sub,
+        note,
+        career: slide.series,
+        sentence: joinSentence([pre, `${fmt(papers)} ${plural(papers, 'paper', 'papers')} in ${fmt(slide.series.length)} years.`, sub, note]),
+      };
+    }
+    case 'streak': {
+      const post = 'years in a row.';
+      const sub = streakLine(slide.years);
+      const note = `At least one paper every year since ${slide.since}.`;
+      return {
+        kicker: `Streak · ${slide.year}`,
+        pre: 'Publishing streak:',
+        value: slide.years,
+        countUp: true,
+        valueSize: 'huge',
+        post,
+        sub,
+        note,
+        sentence: joinSentence([`Publishing streak: ${fmt(slide.years)} ${post}`, sub, note]),
+      };
+    }
+    case 'trophies': {
+      const items = slide.trophies.map(t => trophyItem(t, slide.year));
+      const pre = 'Your trophy case:';
+      const sub = 'Dust weekly. Mention casually.';
+      return {
+        kicker: `Trophy case · ${slide.year}`,
+        pre,
+        value: null,
+        countUp: false,
+        valueSize: 'large',
+        items,
+        sub,
+        sentence: joinSentence([pre, items.map(i => `${i.label}: ${i.detail}.`).join(' '), sub]),
+      };
+    }
+    case 'venues': {
+      const pre = slide.scope === 'year' ? `Where your ${slide.year} papers landed:` : 'Your venues of choice:';
+      const items = slide.venues.map(v => ({ label: v.name, detail: `${fmt(v.papers)} ${plural(v.papers, 'paper', 'papers')}` }));
+      const sub = 'The submission portals know you by name.';
+      return {
+        kicker: slide.scope === 'year' ? `Venues · ${slide.year}` : 'Venues · all-time',
+        pre,
+        value: null,
+        countUp: false,
+        valueSize: 'large',
+        items,
+        numbered: true,
+        sub,
+        sentence: joinSentence([pre, items.map(i => `${i.label}, ${i.detail}.`).join(' '), sub]),
+      };
+    }
+    case 'cards': {
+      const pre = 'Your co-author trading cards:';
+      const sub = 'Collect them all. Trade none.';
+      return {
+        kicker: 'Co-author cards',
+        pre,
+        value: null,
+        countUp: false,
+        valueSize: 'large',
+        cards: slide.cards,
+        sub,
+        sentence: joinSentence([
+          pre,
+          slide.cards.map(c => `${c.name}: ${fmt(c.papers)} ${plural(c.papers, 'paper', 'papers')}, ${fmt(c.citations)} ${plural(c.citations, 'citation', 'citations')}${c.since ? `, since ${c.since}` : ''}.`).join(' '),
+          sub,
+        ]),
+      };
+    }
+    case 'archetype': {
+      const { name, line } = ARCHETYPE_COPY[slide.archetype.id];
+      const note = archetypeReason(slide.archetype);
+      return {
+        kicker: 'Researcher type',
+        pre: 'Your researcher type:',
+        title: name,
+        plainTitle: true,
+        value: null,
+        countUp: false,
+        valueSize: 'large',
+        sub: line,
+        note,
+        sentence: joinSentence([`Your researcher type: ${name}.`, line, note]),
+      };
+    }
+    case 'quiz': {
+      const pre = `Which paper was your ${slide.year} crowd-pleaser?`;
+      const options = slide.options.map(o => o.title);
+      return {
+        kicker: `Quick quiz · ${slide.year}`,
+        pre,
+        value: null,
+        countUp: false,
+        valueSize: 'large',
+        sub: QUIZ_COPY.hint,
+        quiz: { options, answer: slide.answer, right: QUIZ_COPY.right, wrong: QUIZ_COPY.wrong },
+        sentence: joinSentence([pre, QUIZ_COPY.hint]),
       };
     }
   }

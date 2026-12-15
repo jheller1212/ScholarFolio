@@ -1,4 +1,4 @@
-import type { CSSProperties, ReactNode } from 'react';
+import { useState, type CSSProperties, type ReactNode } from 'react';
 import { useCountUp } from '../../hooks/useCountUp';
 import { fmt, type StorySlide } from '../../lib/yearInReview/slides';
 import { NETWORK_BOX, NETWORK_LABEL_SIZE, nodeMap, type NetworkLayout } from '../../lib/yearInReview/network';
@@ -109,6 +109,125 @@ function NameCloud({ people, more, heading, animate }: { people: NonNullable<Sli
   );
 }
 
+/** A short list: trophies (diamond markers) or venues (numbered). */
+function ItemList({ items, numbered, heading, animate }: { items: NonNullable<SlideCopy['items']>; numbered: boolean; heading: string; animate: boolean }) {
+  return (
+    <ol className="mt-[4cqw] space-y-[3cqw]">
+      {items.map((it, i) => (
+        <li key={`${it.label}-${i}`} className={`flex items-start gap-[3cqw] ${animate ? `story-in ${step(STAGE.title + i * 2)}` : ''}`}>
+          {numbered ? (
+            <span className="w-[6cqw] shrink-0 text-[6.4cqw] font-bold leading-none tabular-nums text-[color:var(--s-accent)]">{i + 1}</span>
+          ) : (
+            <span className="mt-[1.4cqw] h-[3cqw] w-[3cqw] shrink-0 rotate-45 rounded-[0.6cqw] bg-[var(--s-accent)]" />
+          )}
+          <span className="min-w-0">
+            <span className={`${heading} block text-[5.8cqw] font-bold leading-[1.15] [overflow-wrap:anywhere]`}>{it.label}</span>
+            <span className="mt-[0.6cqw] block text-[3.9cqw] leading-snug text-[color:var(--s-muted)] [overflow-wrap:anywhere]">{it.detail}</span>
+          </span>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+/** Co-authors as small collectible cards, two to a row. */
+function TradingCards({ cards, heading, animate }: { cards: NonNullable<SlideCopy['cards']>; heading: string; animate: boolean }) {
+  return (
+    <ul className="mt-[4cqw] grid grid-cols-2 gap-[2.6cqw]">
+      {cards.map((c, i) => (
+        <li
+          key={`${c.name}-${i}`}
+          className={`relative overflow-hidden rounded-[2.6cqw] border-[0.5cqw] border-[color:var(--s-accent)] bg-[var(--s-bg1)] px-[3cqw] pb-[2.4cqw] pt-[3cqw] ${i === 4 && cards.length === 5 ? 'col-span-2' : ''} ${animate ? `story-pop ${step(STAGE.title + i * 2)}` : ''}`}
+        >
+          <span className="absolute right-[2cqw] top-[1.4cqw] text-[3cqw] font-bold tabular-nums text-[color:var(--s-accent)]">#{i + 1}</span>
+          <p className={`${heading} truncate pr-[5cqw] text-[4.6cqw] font-bold leading-tight`}>{c.name}</p>
+          <dl className="mt-[1.4cqw] space-y-[0.4cqw] text-[3.3cqw] leading-tight">
+            <div className="flex justify-between gap-[1cqw]"><dt className="text-[color:var(--s-muted)]">Papers</dt><dd className="font-bold tabular-nums">{fmt(c.papers)}</dd></div>
+            <div className="flex justify-between gap-[1cqw]"><dt className="text-[color:var(--s-muted)]">Citations</dt><dd className="font-bold tabular-nums">{fmt(c.citations)}</dd></div>
+            <div className="flex justify-between gap-[1cqw]"><dt className="text-[color:var(--s-muted)]">Since</dt><dd className="font-bold tabular-nums">{c.since ?? '–'}</dd></div>
+          </dl>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** Papers and citations per year since the first paper, as two small bar rows. */
+function CareerBars({ career, animate }: { career: NonNullable<SlideCopy['career']>; animate: boolean }) {
+  const rows: Array<{ key: 'citations' | 'papers'; label: string; height: string; hi: boolean }> = [
+    { key: 'citations', label: 'Citations', height: 'h-[18cqw]', hi: false },
+    { key: 'papers', label: 'Papers', height: 'h-[11cqw]', hi: true },
+  ];
+  const first = career[0]?.year;
+  const last = career[career.length - 1]?.year;
+  return (
+    <div className="mt-[4cqw] space-y-[2cqw]">
+      {rows.map(row => {
+        const max = Math.max(1, ...career.map(c => c[row.key]));
+        return (
+          <div key={row.key}>
+            <p className="mb-[0.8cqw] text-[3cqw] font-semibold uppercase tracking-[0.1em] text-[color:var(--s-muted)]">{row.label}</p>
+            <div className={`flex ${row.height} items-end gap-[0.6cqw]`}>
+              {career.map((c, i) => (
+                <div key={c.year} className="relative h-full flex-1">
+                  {c[row.key] > 0 && (
+                    <div
+                      className={`absolute inset-x-0 bottom-0 h-[var(--h)] rounded-t-[0.6cqw] ${row.hi ? 'bg-[var(--s-bar-hi)]' : 'bg-[var(--s-bar)]'} ${animate ? `story-grow ${step(STAGE.title + Math.floor((i * 8) / Math.max(1, career.length)))}` : ''}`}
+                      style={{ ['--h' as string]: `${Math.max(6, Math.round((c[row.key] / max) * 100))}%` } as CSSProperties}
+                    />
+                  )}
+                </div>
+              ))}
+            </div>
+          </div>
+        );
+      })}
+      <div className="flex justify-between text-[2.8cqw] font-bold">
+        <span>{first}</span>
+        <span>{last}</span>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Guess-first quiz: tapping an option reveals the answer with a kind line
+ * either way. Options sit above the story's tap zone; once revealed they let
+ * taps through again, so the next tap anywhere continues.
+ */
+function QuizOptions({ quiz, heading, animate }: { quiz: NonNullable<SlideCopy['quiz']>; heading: string; animate: boolean }) {
+  const [picked, setPicked] = useState<number | null>(null);
+  const revealed = picked !== null;
+  return (
+    <div className={`relative z-20 mt-[4cqw] ${revealed ? 'pointer-events-none' : ''}`} data-testid="story-quiz">
+      <ul className="space-y-[2.4cqw]">
+        {quiz.options.map((title, i) => {
+          const right = i === quiz.answer;
+          const state = !revealed ? '' : right ? 'bg-[var(--s-accent)] text-[color:var(--s-bg1)] border-[color:var(--s-accent)]' : i === picked ? 'opacity-60 line-through' : 'opacity-60';
+          return (
+            <li key={`${title}-${i}`} className={animate ? `story-in ${step(STAGE.title + i * 2)}` : ''}>
+              <button
+                type="button"
+                aria-disabled={revealed}
+                aria-pressed={i === picked}
+                onPointerDown={e => e.stopPropagation()}
+                onPointerUp={e => e.stopPropagation()}
+                onClick={e => { e.stopPropagation(); if (!revealed) setPicked(i); }}
+                className={`${heading} block w-full rounded-[2.4cqw] border-[0.5cqw] border-[color:var(--s-text)] px-[3.4cqw] py-[2.4cqw] text-left text-[4.4cqw] font-bold leading-[1.2] [overflow-wrap:anywhere] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--s-accent)] ${state}`}
+              >
+                {title}
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+      <p aria-live="polite" className="mt-[3cqw] min-h-[6cqw] text-[4.8cqw] font-bold leading-snug">
+        {revealed ? (picked === quiz.answer ? quiz.right : quiz.wrong) : ''}
+      </p>
+    </div>
+  );
+}
+
 /** The network as SVG, from the same layout the video draws. */
 function NetworkGraph({ network, animate }: { network: NetworkLayout; animate: boolean }) {
   const byId = nodeMap(network);
@@ -179,6 +298,12 @@ export function StorySlideView({ slide, skin, animate, today }: StorySlideViewPr
 
   if (copy.people?.length) {
     extra = <NameCloud people={copy.people} more={copy.more ?? 0} heading={heading} animate={animate} />;
+  } else if (copy.items?.length) {
+    extra = <ItemList items={copy.items} numbered={copy.numbered ?? false} heading={heading} animate={animate} />;
+  } else if (copy.cards?.length) {
+    extra = <TradingCards cards={copy.cards} heading={heading} animate={animate} />;
+  } else if (copy.career?.length) {
+    extra = <CareerBars career={copy.career} animate={animate} />;
   } else if (copy.network) {
     extra = <NetworkGraph network={copy.network} animate={animate} />;
   } else if (copy.series?.length) {
@@ -196,7 +321,7 @@ export function StorySlideView({ slide, skin, animate, today }: StorySlideViewPr
             className={`${heading} mt-[2cqw] text-[length:var(--t)] font-bold leading-[1.12] [overflow-wrap:anywhere] ${a(STAGE.title)}`}
             style={{ ['--t' as string]: `${titleCqw(copy.title)}cqw` } as CSSProperties}
           >
-            “{copy.title}”
+            {copy.plainTitle ? copy.title : `“${copy.title}”`}
           </p>
         )}
         {copy.valuePrefix ? (
@@ -220,6 +345,7 @@ export function StorySlideView({ slide, skin, animate, today }: StorySlideViewPr
         {extra}
         {copy.note && <p className={`mt-[2.5cqw] text-[4cqw] leading-snug text-[color:var(--s-muted)] ${a(STAGE.note)}`}>{copy.note}</p>}
       </div>
+      {copy.quiz && <QuizOptions quiz={copy.quiz} heading={heading} animate={animate} />}
     </div>
   );
 }
