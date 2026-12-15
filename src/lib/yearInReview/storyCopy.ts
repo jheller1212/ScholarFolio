@@ -61,6 +61,8 @@ export interface SlideCopy {
   career?: CareerYear[];
   /** Quiz options (paper titles) and the index of the right one. */
   quiz?: { options: string[]; answer: number; right: string; wrong: string };
+  /** Where the numbers come from, when it is not the profile itself (OpenAlex slides). */
+  source?: string;
   /** Everything above as one plain sentence, for screen readers. */
   sentence: string;
 }
@@ -155,6 +157,20 @@ export function trophyItem(t: Trophy, year: number): StoryListItem {
     case 'paper': return { label: `A ${fmt(t.threshold)}-citation paper`, detail: `“${shortTitle(t.title)}”` };
   }
 }
+
+/** Source line on every slide fed by OpenAlex rather than the profile. */
+export const OPENALEX_SOURCE = 'Source: OpenAlex (open citation data), not Google Scholar.';
+
+export const FANS_SUB = 'Someone has been reading your work very closely.';
+
+/** A playful line for the median age of the work someone cites. */
+export function referenceAgeLine(years: number): string {
+  if (years < 5) return "You read the preprints so we don't have to.";
+  if (years <= 15) return 'A healthy mix of classics and fresh finds.';
+  return 'Standing on the shoulders of giants. Very old, very tall giants.';
+}
+
+export const TOPICS_SUB = 'Turns out you have a type.';
 
 export const QUIZ_COPY = {
   hint: 'Tap your guess.',
@@ -565,6 +581,57 @@ export function slideCopy(slide: Exclude<StorySlide, { id: 'summary' }>, today: 
         sub: line,
         note,
         sentence: joinSentence([`Your researcher type: ${name}.`, line, note]),
+      };
+    }
+    case 'fans': {
+      const pre = 'Your biggest fans:';
+      const items = slide.fans.map(f => ({ label: f.name, detail: `Cited you ${fmt(f.citations)} ${plural(f.citations, 'time', 'times')} in ${slide.year}` }));
+      return {
+        kicker: `Biggest fans · ${slide.year}`,
+        pre,
+        value: null,
+        countUp: false,
+        valueSize: 'large',
+        items,
+        sub: FANS_SUB,
+        source: OPENALEX_SOURCE,
+        sentence: joinSentence([pre, items.map(i => `${i.label}. ${i.detail}.`).join(' '), FANS_SUB, OPENALEX_SOURCE]),
+      };
+    }
+    case 'references': {
+      const pre = 'The papers you build on are';
+      const post = `${plural(slide.median, 'year', 'years')} old (median).`;
+      const sub = referenceAgeLine(slide.median);
+      const note = slide.oldest
+        ? `Oldest work you cited: “${shortTitle(slide.oldest.title)}” (${slide.oldest.year}).`
+        : `Based on ${fmt(slide.sampled)} references in your ${slide.year} papers.`;
+      return {
+        kicker: `References · ${slide.year}`,
+        pre,
+        value: slide.median,
+        countUp: true,
+        valueSize: 'huge',
+        post,
+        sub,
+        note,
+        source: OPENALEX_SOURCE,
+        sentence: joinSentence([`${pre} ${fmt(slide.median)} ${post}`, sub, note, OPENALEX_SOURCE]),
+      };
+    }
+    case 'topics': {
+      const pre = `Your ${slide.year} in topics:`;
+      const items = slide.topics.map(t => ({ label: t.name, detail: `${fmt(t.works)} ${plural(t.works, 'paper', 'papers')}` }));
+      return {
+        kicker: `Topics · ${slide.year}`,
+        pre,
+        value: null,
+        countUp: false,
+        valueSize: 'large',
+        items,
+        numbered: true,
+        sub: TOPICS_SUB,
+        source: OPENALEX_SOURCE,
+        sentence: joinSentence([pre, items.map(i => `${i.label}, ${i.detail}.`).join(' '), TOPICS_SUB, OPENALEX_SOURCE]),
       };
     }
     case 'quiz': {

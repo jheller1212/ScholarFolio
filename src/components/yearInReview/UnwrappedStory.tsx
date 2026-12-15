@@ -11,6 +11,7 @@ import { StoryBackdrop, StoryChrome, StorySlideView } from './StorySlideView';
 import { StorySummary } from './StorySummary';
 import type { CardTheme } from '../../lib/yearInReview/card';
 import type { YearInReview } from '../../lib/yearInReview/compute';
+import type { YearExtras } from '../../lib/yearInReview/openalexExtras';
 
 interface UnwrappedStoryProps {
   review: YearInReview;
@@ -30,6 +31,12 @@ interface UnwrappedStoryProps {
   isOwner?: boolean | null;
   /** Visitors: start the "unwrap your own year" flow. */
   onUnwrapOwn?: () => void;
+  /**
+   * Optional OpenAlex extras (biggest fans, reference age, topics). Read once,
+   * when the story opens: data that arrives later never adds or removes slides
+   * mid-story; it is used the next time the story opens.
+   */
+  extras?: YearExtras | null;
   /** Test hook: force the reduced-motion path. */
   reducedMotion?: boolean;
 }
@@ -45,8 +52,10 @@ const SWIPE_PX = 50;
  * version lives in the downloadable video. With reduced motion the numbers
  * appear at once.
  */
-export function UnwrappedStory({ review, profileUrl, sourceLabel, theme, onThemeChange, onClose, onSkipToCard, hidden = EMPTY, onHiddenChange, isOwner = null, onUnwrapOwn, reducedMotion }: UnwrappedStoryProps) {
-  const allSlides = useMemo(() => buildAllStorySlides(review), [review]);
+export function UnwrappedStory({ review, profileUrl, sourceLabel, theme, onThemeChange, onClose, onSkipToCard, hidden = EMPTY, onHiddenChange, isOwner = null, onUnwrapOwn, extras = null, reducedMotion }: UnwrappedStoryProps) {
+  // Frozen at open so slide indices never shift while someone is tapping through.
+  const [openedExtras] = useState(extras);
+  const allSlides = useMemo(() => buildAllStorySlides(review, openedExtras), [review, openedExtras]);
   const slides = useMemo(() => capStorySlides(applyHidden(allSlides, hidden)), [allSlides, hidden]);
   const shownReview = useMemo(() => maskReview(review, hidden), [review, hidden]);
   const reduced = useMemo(() => reducedMotion ?? prefersReducedMotion(), [reducedMotion]);

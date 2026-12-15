@@ -344,6 +344,7 @@ export function StorySlideView({ slide, skin, animate, today }: StorySlideViewPr
         {copy.sub && <p className={`mt-[3.5cqw] text-[4.8cqw] font-medium leading-snug text-[color:var(--s-muted)] ${a(STAGE.sub)}`}>{copy.sub}</p>}
         {extra}
         {copy.note && <p className={`mt-[2.5cqw] text-[4cqw] leading-snug text-[color:var(--s-muted)] ${a(STAGE.note)}`}>{copy.note}</p>}
+        {copy.source && <p data-testid="story-source" className={`mt-[3cqw] text-[3cqw] leading-snug text-[color:var(--s-muted)] ${a(STAGE.note)}`}>{copy.source}</p>}
       </div>
       {copy.quiz && <QuizOptions quiz={copy.quiz} heading={heading} animate={animate} />}
     </div>
