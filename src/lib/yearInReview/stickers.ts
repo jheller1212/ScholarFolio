@@ -40,14 +40,18 @@ export interface StickerPlacement {
   rotate: number;
 }
 
+// Stickers peek in from the right edge, half off the slide, so they stay out
+// of the text column (which ends at 92% of the width) and away from the
+// on-screen controls in the top-right corner. A sticker under a heading makes
+// it unreadable, even though it is drawn behind the text.
 const PLACEMENTS: StickerPlacement[] = [
-  { kind: 'starburst', x: 80, y: 21, size: 26, rotate: 12 },
-  { kind: 'ring', x: 84, y: 24, size: 16, rotate: 0 },
-  { kind: 'squiggle', x: 76, y: 22, size: 30, rotate: -14 },
-  { kind: 'dot', x: 86, y: 87, size: 12, rotate: 0 },
-  { kind: 'starburst', x: 84, y: 20, size: 22, rotate: -8 },
-  { kind: 'squiggle', x: 80, y: 88, size: 26, rotate: 10 },
-  { kind: 'ring', x: 86, y: 89, size: 12, rotate: 0 },
+  { kind: 'starburst', x: 99, y: 14, size: 15, rotate: 12 },
+  { kind: 'ring', x: 98, y: 14, size: 11, rotate: 0 },
+  { kind: 'squiggle', x: 100, y: 14, size: 18, rotate: -14 },
+  { kind: 'dot', x: 98, y: 88, size: 9, rotate: 0 },
+  { kind: 'starburst', x: 99, y: 14, size: 14, rotate: -8 },
+  { kind: 'squiggle', x: 101, y: 89, size: 18, rotate: 10 },
+  { kind: 'ring', x: 98, y: 89, size: 9, rotate: 0 },
 ];
 
 /** Bottom-left on the summary, clear of the headline and the card. */
