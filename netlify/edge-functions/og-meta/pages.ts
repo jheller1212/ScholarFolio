@@ -43,31 +43,53 @@ export const PAGE_HEADS: Record<string, PageHead> = {
   },
 };
 
+// During the year-in-review campaign (December, mirroring
+// src/lib/yearInReview/campaign.ts) a shared link to the homepage previews the
+// year in review instead of the generic card. <title> and meta description
+// stay as they are, so search results do not change; only the social preview
+// does, and it switches back by itself on 1 January.
+const YIR_PREVIEW = {
+  title: 'Your 2026 in research — ScholarFolio',
+  description:
+    'A year in review you tap through: papers, citations, co-authors and who cited you most. Free, open source, and it never compares you with anyone.',
+  image: `${SITE}/og-yir-2026.png`,
+  imageAlt: 'Your 2026 in research: a year in review for researchers',
+};
+
+export function isYirPreviewActive(now: Date): boolean {
+  return now.getUTCFullYear() === 2026 && now.getUTCMonth() === 11;
+}
+
 export function pageUrl(page: string): string {
   return page === 'home' ? `${SITE}/` : `${SITE}/${page}`;
 }
 
-export function buildPageHead(page: string): { tags: string; title: string } | null {
+export function buildPageHead(page: string, now: Date = new Date()): { tags: string; title: string } | null {
   const head = PAGE_HEADS[page];
   if (!head) return null;
   const url = escapeAttr(pageUrl(page));
   const title = escapeAttr(head.title);
   const description = escapeAttr(head.description);
+  const yir = page === 'home' && isYirPreviewActive(now);
+  const ogTitle = yir ? escapeAttr(YIR_PREVIEW.title) : title;
+  const ogDescription = yir ? escapeAttr(YIR_PREVIEW.description) : description;
+  const image = yir ? YIR_PREVIEW.image : DEFAULT_IMAGE;
+  const imageAlt = yir ? escapeAttr(YIR_PREVIEW.imageAlt) : 'ScholarFolio';
   const tags = `
     <meta name="description" content="${description}" />
     <link rel="canonical" href="${url}" />
-    <meta property="og:title" content="${title}" />
-    <meta property="og:description" content="${description}" />
-    <meta property="og:image" content="${DEFAULT_IMAGE}" />
+    <meta property="og:title" content="${ogTitle}" />
+    <meta property="og:description" content="${ogDescription}" />
+    <meta property="og:image" content="${image}" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
-    <meta property="og:image:alt" content="ScholarFolio" />
+    <meta property="og:image:alt" content="${imageAlt}" />
     <meta property="og:url" content="${url}" />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="ScholarFolio" />
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:image" content="${DEFAULT_IMAGE}" />
-    <meta name="twitter:title" content="${title}" />
-    <meta name="twitter:description" content="${description}" />`;
+    <meta name="twitter:image" content="${image}" />
+    <meta name="twitter:title" content="${ogTitle}" />
+    <meta name="twitter:description" content="${ogDescription}" />`;
   return { tags, title: head.title };
 }
