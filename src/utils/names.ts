@@ -19,6 +19,80 @@ export function foldNamePunctuation(name: string): string {
     .trim();
 }
 
+/** Cyrillic letters that look identical to Latin ones. Only folded inside a
+ *  token that also carries Latin letters, where they are a typing or OCR
+ *  accident ("Md Аsikur Rаhmаn Chy"), never in a genuinely Cyrillic name. */
+const CYRILLIC_LOOKALIKES: Record<string, string> = {
+  'а': 'a', 'е': 'e', 'о': 'o', 'р': 'p', 'с': 'c', 'у': 'y', 'х': 'x', 'і': 'i', 'ј': 'j', 'ѕ': 's',
+  'А': 'A', 'В': 'B', 'Е': 'E', 'К': 'K', 'М': 'M', 'Н': 'H', 'О': 'O', 'Р': 'P', 'С': 'C', 'Т': 'T', 'Х': 'X', 'І': 'I', 'Ј': 'J', 'Ѕ': 'S',
+};
+
+function foldLookalikes(token: string): string {
+  if (!/[A-Za-z]/.test(token) || !/[Ѐ-ӿ]/.test(token)) return token;
+  return [...token].map(ch => CYRILLIC_LOOKALIKES[ch] ?? ch).join('');
+}
+
+/** Leading honorifics. Two- and three-letter forms written in capitals
+ *  without a dot ("DR", "MR") are left alone: those are initials blocks. */
+const HONORIFIC = /^(prof|professor|dr|drs|dra|ir|mr|mrs|ms|mx|sir|dame|assoc|asst)\.?$/i;
+function isHonorific(token: string): boolean {
+  if (!HONORIFIC.test(token)) return false;
+  return token.includes('.') || token.length > 3 || token !== token.toUpperCase();
+}
+
+const GENERATIONAL = /^(jr|sr|ii|iii|iv)\.?$/i;
+/** Degrees and post-nominals seen on Scholar profile names. Ambiguous short
+ *  forms that are also surnames or initials (MA, MS, BA, ED) are excluded. */
+const CREDENTIAL = /^(ph\.?d\.?|d\.?phil\.?|md|mba|msc|bsc|mph|msn|bsn|rn|dnp|pharmd|dds|dvm|mpa|edd|llm|jd|faan|frcp|fapo|facs|aocn|bmtcn|apn-bc|cpa|pmp)$/i;
+
+function isSuffixToken(token: string): boolean {
+  return GENERATIONAL.test(token) || CREDENTIAL.test(token);
+}
+
+/** A comma segment that is only post-nominals: "PhD", "Jr.", "MSN, APN-BC",
+ *  "FAAN". Anything with an ordinary capitalised word is a name part. */
+function isPostNominalSegment(segment: string): boolean {
+  const tokens = segment.split(/\s+/).filter(Boolean);
+  if (tokens.length === 0) return true;
+  return tokens.every(t => isSuffixToken(t) || (/^[A-Z][A-Za-z.-]{1,9}$/.test(t) && (t.match(/[A-Z]/g)?.length ?? 0) >= 2));
+}
+
+/**
+ * Reduce a written name to the person's name alone, before it is compared
+ * with another. Profile names in particular carry noise that made owners
+ * appear as their own co-author: titles ("Prof dr Frank Rozemeijer"), degrees
+ * ("Beth Faiman PhD, MSN, APN-BC", "Nikhil Agrawal,Ph.D."), generational
+ * suffixes ("Anthony R. Artino, Jr.", "A. Eugene DePrince III"), bracketed
+ * nicknames and scripts ("Donglei (Emma) Fan", "Bo Chen (陈博)"), the
+ * "Surname, Given" order ("Popoola, Abiola Babatunde") and Cyrillic lookalike
+ * letters. Never drops below two tokens, so a bare "Dr Smith" stays intact.
+ */
+export function cleanPersonName(raw: string): string {
+  let s = foldNamePunctuation(raw || '').normalize('NFC');
+  s = s.replace(/[(（[][^)）\]]*[)）\]]/g, ' ').replace(/\s+/g, ' ').trim();
+
+  const segments = s.split(',').map(seg => seg.trim()).filter(Boolean);
+  if (segments.length > 1) {
+    const head = segments[0];
+    const nameParts = segments.slice(1).filter(seg => !isPostNominalSegment(seg));
+    const headIsSurnameOnly = head.split(/\s+/).filter(t => !isHonorific(t)).length === 1;
+    if (nameParts.length === 0) {
+      // "Smith, JA" reads as surname plus initials, not surname plus a degree:
+      // never reduce a name to a bare surname, which would match every Smith.
+      s = headIsSurnameOnly ? `${segments[1]} ${head}` : head;
+    } else if (nameParts.length === 1 && headIsSurnameOnly) {
+      s = `${nameParts[0]} ${head}`;
+    }
+    // Anything else (several name-like segments) is not a single name we
+    // understand; leave it as written.
+  }
+
+  const tokens = s.split(/\s+/).filter(Boolean).map(foldLookalikes);
+  while (tokens.length > 2 && isHonorific(tokens[0])) tokens.shift();
+  while (tokens.length > 2 && isSuffixToken(tokens[tokens.length - 1])) tokens.pop();
+  return tokens.join(' ');
+}
+
 /**
  * Whether an author-list entry is a real person rather than a truncation
  * marker. Google Scholar abbreviates long author lists with a trailing "..."

@@ -14,6 +14,7 @@
  */
 import {
   canonicalNameKey,
+  cleanPersonName,
   foldNamePunctuation,
   isRealAuthorName,
   isTruncationMarker,
@@ -67,11 +68,13 @@ export function cleanKeepCase(name: string): string {
 }
 
 /** A compact block of initials: "R", "RFJ", "HHHW" — all caps, ≤5 letters —
- *  or a ≤2-char token, which is an initials form regardless of casing. */
+ *  or a single letter in any case. A two-letter token in mixed case ("Oh",
+ *  "Li", "Jo", "Bo") is a given name: reading it as initials made "Oh-Ran
+ *  Kwon" fail to match "OR Kwon" and "Lily Li-Wen Wang" fail "LLW Wang". */
 export function isInitialsBlock(token: string): boolean {
   if (!token) return false;
   const bare = bareLetters(token);
-  return /^[A-Z]{1,5}$/.test(bare) || bare.length <= 2;
+  return /^[A-Z]{1,5}$/.test(bare) || bare.length === 1;
 }
 
 /** Expand given names into their initials sequence:
@@ -142,8 +145,8 @@ function givenPartMatches(a: string, b: string): boolean {
 /** Two names that agree on surname and given names, allowing initials and
  *  missing middle names. Stricter than isSameResearcher. */
 export function isSameAuthor(nameA: string, nameB: string): boolean {
-  const a = parseName(normalizeName(nameA));
-  const b = parseName(normalizeName(nameB));
+  const a = parseName(normalizeName(cleanPersonName(nameA)));
+  const b = parseName(normalizeName(cleanPersonName(nameB)));
 
   if (a.last !== b.last) return false;
   if (a.given.length === 0 || b.given.length === 0) return true;
@@ -245,9 +248,12 @@ function compoundSurnamesMatch(
  * separate (verified against real pairs — Doina vs Cornelia Caragea, Arthur J.
  * vs David Cropley).
  */
-export function isSameResearcher(byline: string, reference: string): boolean {
-  if (!isRealAuthorName(byline) || !reference) return false;
+export function isSameResearcher(rawByline: string, rawReference: string): boolean {
+  if (!isRealAuthorName(rawByline) || !rawReference) return false;
+  const byline = cleanPersonName(rawByline);
+  const reference = cleanPersonName(rawReference);
   if (isSameAuthor(byline, reference)) return true;
+  if (sameNameReversed(byline, reference)) return true;
 
   const a = parseName(cleanKeepCase(byline));
   const b = parseName(cleanKeepCase(reference));
@@ -271,6 +277,20 @@ export function isSameResearcher(byline: string, reference: string): boolean {
   return surnamesCompatible(a.last, b.last)
     && initialsCompatible(aInitials, bInitials)
     && givenNamesDifferByOneTypo(a.given, b.given);
+}
+
+/**
+ * The same full name written in the other order: "CAO Yong" for "Yong CAO",
+ * "ALI RAMI" for "Rami Ali". Only spelt-out names (every token at least three
+ * letters) with exactly the same tokens, so initials never take part.
+ */
+function sameNameReversed(a: string, b: string): boolean {
+  const ta = canonicalNameKey(a).split(' ').filter(Boolean);
+  const tb = canonicalNameKey(b).split(' ').filter(Boolean);
+  if (ta.length < 2 || ta.length !== tb.length) return false;
+  if (ta.some(t => t.length < 3) || tb.some(t => t.length < 3)) return false;
+  if (ta.join(' ') === tb.join(' ')) return false;
+  return [...ta].sort().join(' ') === [...tb].sort().join(' ');
 }
 
 /**
