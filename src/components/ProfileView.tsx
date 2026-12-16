@@ -7,6 +7,7 @@ import { fetchProfileDataAsOf } from '../services/profile-freshness';
 import { ClaimProfileModal } from './ClaimProfileModal';
 import { ClaimProfileBar } from './ClaimProfileBar';
 import { ProfileCorrectionModal } from './ProfileCorrectionModal';
+import { collectCoAuthors, rankCoAuthors } from '../utils/coAuthorCounts';
 // pdfExport is dynamically imported on click to avoid bundling jsPDF (344KB)
 import { ScholarSearchModal } from './ScholarSearchModal';
 import { TopicsList } from './TopicsList';
@@ -595,6 +596,7 @@ export function ProfileView({
           authorId={claimAuthorId}
           current={{ name: data.name, affiliation: data.affiliation, title: data.title, pronouns: data.pronouns, bio: claimedBio }}
           publicationTitles={data.publications.map(p => p.title)}
+          coAuthors={rankCoAuthors(collectCoAuthors(data.publications, data.name)).map(c => ({ name: c.name, papers: c.papers }))}
         />
       )}
 
