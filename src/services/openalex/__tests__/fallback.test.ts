@@ -1,5 +1,5 @@
 import { vi } from 'vitest';
-import { resolveOpenAlexFallback } from '../profile';
+import { resolveOpenAlexFallback, searchOpenAlexAuthors } from '../profile';
 import { oaFetchJson } from '../author-lookup';
 
 vi.mock('../author-lookup', () => ({
@@ -95,5 +95,28 @@ describe('resolveOpenAlexFallback', () => {
   test('returns null rather than throwing when the lookup fails', async () => {
     mockFetch.mockRejectedValue(new Error('network down'));
     expect(await resolveOpenAlexFallback('Ivan Guitart')).toBeNull();
+  });
+});
+
+describe('searchOpenAlexAuthors', () => {
+  beforeEach(() => {
+    mockFetch.mockReset();
+  });
+
+  // A failed request must not read as "nobody found": the search modal shows
+  // "temporarily unavailable" only when it sees a failure.
+  test('throws when the request itself failed', async () => {
+    mockFetch.mockResolvedValue(null);
+    await expect(searchOpenAlexAuthors('Ada Lovelace')).rejects.toThrow('unavailable');
+  });
+
+  test('returns an empty list when OpenAlex answered with no authors', async () => {
+    mockFetch.mockResolvedValue({ results: [] });
+    await expect(searchOpenAlexAuthors('Nobody Atall')).resolves.toEqual([]);
+  });
+
+  test('a failed request makes the surname fallback return null, not throw', async () => {
+    mockFetch.mockResolvedValue(null);
+    await expect(resolveOpenAlexFallback('Ada Lovelace')).resolves.toBeNull();
   });
 });

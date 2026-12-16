@@ -85,7 +85,10 @@ export async function searchOpenAlexAuthors(query: string): Promise<AuthorSearch
     10000
   );
 
-  const results = data?.results;
+  // oaFetchJson returns null when the request itself failed. Report that as a
+  // failure, so callers can tell "OpenAlex is down" from "nobody found".
+  if (data === null) throw new Error('OpenAlex author search unavailable');
+  const results = data.results;
   if (!results?.length) return [];
 
   return results
