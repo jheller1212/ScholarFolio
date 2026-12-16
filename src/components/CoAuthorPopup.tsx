@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import { MapPin, ExternalLink, Share2, Loader2, BadgeCheck } from 'lucide-react';
 import { scholarService } from '../services/scholar';
+import { lastNameOf, searchAuthorsWithFallback } from '../services/authorSearch';
+import { OPENALEX_ID_PREFIX, toOpenAlexShortId } from '../services/openalex';
 import { lookupCoAuthorLink, saveCoAuthorLink } from '../services/coauthor-links';
 import { fetchClaimStatuses } from '../services/claimed-profiles';
 import { openLoadingTab } from '../lib/openCoAuthorProfile';
@@ -73,15 +75,23 @@ export function CoAuthorPopup({ coAuthor, ownerName, canInvite, onClose }: CoAut
       }
       // Search with institution for better disambiguation, then name only.
       const queryWithInst = coAuthor.institution ? `${searchName} ${coAuthor.institution}` : searchName;
-      let results = await scholarService.searchAuthors(queryWithInst);
+      let { results, source } = await searchAuthorsWithFallback(queryWithInst, 'coauthor-popup');
       if (results.length === 0 && coAuthor.institution) {
-        results = await scholarService.searchAuthors(searchName);
+        ({ results, source } = await searchAuthorsWithFallback(searchName, 'coauthor-popup'));
+      }
+      // Scholar unavailable and OpenAlex already knows this co-author: open that record.
+      if (source === 'openalex' && coAuthor.openalexId) {
+        const id = OPENALEX_ID_PREFIX + toOpenAlexShortId(coAuthor.openalexId);
+        setLookup({ loading: false, scholarId: id, notFound: false });
+        if (newWindow) newWindow.location.href = profileUrl(id);
+        return;
       }
       // Only accept a result whose last name matches.
-      const targetLast = searchName.split(/\s+/).pop()?.toLowerCase() ?? '';
-      const match = results.find(r => (r.name.split(/\s+/).pop()?.toLowerCase() ?? '') === targetLast);
+      const targetLast = lastNameOf(searchName);
+      const match = results.find(r => lastNameOf(r.name) === targetLast);
       if (match) {
-        saveCoAuthorLink({ name: searchName, scholarId: match.authorId, openalexId: coAuthor.openalexId, institution: coAuthor.institution }).catch(() => {});
+        // Only Scholar ids go into the shared name-to-Scholar-id cache.
+        if (source === 'scholar') saveCoAuthorLink({ name: searchName, scholarId: match.authorId, openalexId: coAuthor.openalexId, institution: coAuthor.institution }).catch(() => {});
         setLookup({ loading: false, scholarId: match.authorId, notFound: false });
         if (newWindow) newWindow.location.href = profileUrl(match.authorId);
       } else {

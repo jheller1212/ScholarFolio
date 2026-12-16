@@ -4,22 +4,12 @@ import { Search, X, GraduationCap, Loader2, Database } from 'lucide-react';
 import { scholarService, type AuthorSearchResult } from '../services/scholar/index';
 import { ApiError } from '../utils/api';
 import { searchOpenAlexAuthors, OPENALEX_ID_PREFIX } from '../services/openalex';
+import { markScholarSearchDown, SCHOLAR_DOWN_CODES, scholarSearchDown } from '../services/authorSearch';
+import { trackEvent } from '../lib/analytics';
 import { fetchClaimStatuses, type ClaimStatus } from '../services/claimed-profiles';
 import { fetchNameSuggestions } from '../services/openalex/name-suggestions';
 import { UrlFallback, SearchResultItem, NoResultsTips, OpenAlexNotice, DidYouMean } from './ScholarSearchResults';
 import type { NameSuggestion } from '../lib/nameSuggestions';
-
-/** Set for the rest of the browser session once Scholar search reports a quota or
- *  captcha block, so later searches go straight to OpenAlex instead of waiting
- *  2-3 s for the same failure. */
-const SCHOLAR_DOWN_KEY = 'sf_scholar_search_down';
-const SCHOLAR_DOWN_CODES = new Set(['UPSTREAM_QUOTA', 'CAPTCHA', 'RATE_LIMITED']);
-function scholarSearchDown(): boolean {
-  try { return sessionStorage.getItem(SCHOLAR_DOWN_KEY) === '1'; } catch { return false; }
-}
-function markScholarSearchDown() {
-  try { sessionStorage.setItem(SCHOLAR_DOWN_KEY, '1'); } catch { /* private mode */ }
-}
 
 interface ScholarSearchModalProps {
   isOpen: boolean;
@@ -145,6 +135,7 @@ export function ScholarSearchModal({ isOpen, onClose, onSelect, initialQuery = '
     let openAlexFailed = false;
     try {
       const oaProfiles = await searchOpenAlexAuthors(query);
+      if (scholarFailed) trackEvent('scholar_fallback_openalex', { context: 'search', found: oaProfiles.length });
       if (oaProfiles.length > 0) {
         setResults(oaProfiles);
         setSource('openalex');
