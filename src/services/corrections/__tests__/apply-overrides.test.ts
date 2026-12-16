@@ -2,7 +2,7 @@ import { describe, it, expect, vi } from 'vitest';
 
 vi.mock('../../../lib/supabase', () => ({ supabase: {} }));
 
-import { applyProfileOverrides, hiddenWorkTitles, workTitleKey, type ProfileOverride } from '..';
+import { applyProfileOverrides, hiddenWorkTitles, selfNames, selfNameKey, workTitleKey, type ProfileOverride } from '..';
 import type { Author, Publication } from '../../../types/scholar';
 
 const pub = (title: string): Publication => ({ title, authors: [], venue: '', year: 2020, citations: 1, url: '' });
@@ -33,7 +33,53 @@ describe('applyProfileOverrides', () => {
   });
 });
 
+describe('self_name ("This is me")', () => {
+  const paper = (title: string, authors: string[]): Publication => ({ title, authors, venue: 'Journal of Tests', year: 2022, citations: 3, url: '' });
+  const ciro = (): Author => ({
+    name: 'Ciro Eduardo Bazán Navarro', affiliation: 'UCSUR', topics: [], hIndex: 1, totalCitations: 9,
+    publications: [
+      paper('A', ['XQ Weird', 'VJ Álvarez-Quiroz']),
+      paper('B', ['XQ Weird', 'R Benazic']),
+      paper('C', ['XQ Weird', 'L Bayona']),
+      paper('D', ['CE Bazán Navarro', 'VJ Álvarez-Quiroz']),
+    ],
+    metrics: { topCoAuthor: 'XQ Weird', topCoAuthorPapers: 3 } as Author['metrics'],
+  });
+
+  it('writes marked bylines as the owner and recomputes the top co-author', () => {
+    const out = applyProfileOverrides(ciro(), [ov('self_name', { name: 'xq weird' })]);
+    expect(out.publications.map(p => p.authors[0])).toEqual([
+      'Ciro Eduardo Bazán Navarro', 'Ciro Eduardo Bazán Navarro', 'Ciro Eduardo Bazán Navarro', 'CE Bazán Navarro',
+    ]);
+    expect(out.metrics.topCoAuthor).toBe('VJ Álvarez-Quiroz');
+    expect(out.metrics.topCoAuthorPapers).toBe(2);
+    expect(out.corrections?.map(c => c.field)).toEqual(['self_name']);
+  });
+
+  it('keeps papers, titles and citations untouched', () => {
+    const before = ciro();
+    const out = applyProfileOverrides(before, [ov('self_name', { name: 'XQ Weird' })]);
+    expect(out.publications.map(p => [p.title, p.citations])).toEqual(before.publications.map(p => [p.title, p.citations]));
+    expect(out.totalCitations).toBe(before.totalCitations);
+  });
+
+  it('uses the corrected display name for the rewrite', () => {
+    const out = applyProfileOverrides(ciro(), [ov('display_name', 'Ciro Bazán'), ov('self_name', { name: 'XQ Weird' })]);
+    expect(out.publications[0].authors[0]).toBe('Ciro Bazán');
+  });
+
+  it('changes nothing when the marked name is on no paper', () => {
+    const before = ciro();
+    const out = applyProfileOverrides(before, [ov('self_name', { name: 'Someone Else' })]);
+    expect(out).toBe(before);
+  });
+});
+
 describe('helpers', () => {
+  it('selfNames accepts object and bare-string values; selfNameKey folds accents and dots', () => {
+    expect(selfNames([ov('self_name', { name: 'C Bazán' }), ov('self_name', 'C. Bazan'), ov('title', 'X')])).toEqual(['C Bazán', 'C. Bazan']);
+    expect(selfNameKey('C. Bazán')).toBe(selfNameKey('c bazan'));
+  });
   it('hiddenWorkTitles accepts object and bare-string values', () => {
     expect(hiddenWorkTitles([ov('hide_work', { title: 'A' }), ov('hide_work', 'B'), ov('title', 'C')])).toEqual(['A', 'B']);
   });

@@ -1,7 +1,7 @@
 import { supabase } from '../../lib/supabase';
 
 /** Fields a verified owner can correct themselves (validated again server-side). */
-export type OwnerField = 'affiliation' | 'display_name' | 'title' | 'pronouns' | 'hide_work';
+export type OwnerField = 'affiliation' | 'display_name' | 'title' | 'pronouns' | 'hide_work' | 'self_name';
 
 /** POST to claim-profile as the signed-in user; throws with the server's message. */
 async function callClaimProfile(payload: Record<string, unknown>, fallbackError: string): Promise<Record<string, unknown>> {

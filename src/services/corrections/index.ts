@@ -1,6 +1,7 @@
-import type { Author } from '../../types/scholar';
 import { supabase } from '../../lib/supabase';
+import { calculateCoAuthorMetrics } from '../metrics/collaboration/co-author-metrics';
 import { toPronounChoice } from '../../utils/pronouns';
+import type { Author } from '../../types/scholar';
 
 /**
  * Verified profile corrections.
@@ -19,7 +20,7 @@ import { toPronounChoice } from '../../utils/pronouns';
  */
 
 export interface ProfileOverride {
-  field: 'affiliation' | 'display_name' | 'title' | 'pronouns' | 'hide_work' | string;
+  field: 'affiliation' | 'display_name' | 'title' | 'pronouns' | 'hide_work' | 'self_name' | string;
   value: unknown;
   note: string | null;
   verified_via: 'admin' | 'orcid' | string;
@@ -58,6 +59,24 @@ function hiddenTitle(value: unknown): string {
     return typeof t === 'string' ? t.trim() : '';
   }
   return '';
+}
+
+/** Comparison key for a byline the owner marked as their own. Mirrors
+ *  selfNameKey in the claim-profile function, which validates writes. */
+export function selfNameKey(name: string): string {
+  return name.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[.,;:'"()]/g, '').replace(/\s+/g, ' ').trim();
+}
+
+/** Bylines the owner marked as their own ("This is me"), stored as `{ "name": "…" }`. */
+export function selfNames(overrides: ProfileOverride[]): string[] {
+  return overrides
+    .filter(o => o.field === 'self_name')
+    .map(o => {
+      if (typeof o.value === 'string') return o.value.trim();
+      const n = o.value && typeof o.value === 'object' ? (o.value as { name?: unknown }).name : undefined;
+      return typeof n === 'string' ? n.trim() : '';
+    })
+    .filter(Boolean);
 }
 
 /** Titles of the papers hidden from this profile (by its owner or an admin). */
@@ -103,8 +122,35 @@ export function applyProfileOverrides(profile: Author, overrides: ProfileOverrid
       if (!choice) continue;
       next = { ...next, pronouns: choice };
     }
-    else continue; // hide_work is applied above; unknown fields are ignored
+    else continue; // hide_work above, self_name below; unknown fields are ignored
     applied.push({ field: o.field, note: o.note, verifiedVia: o.verified_via });
   }
+
+  // "This is me": bylines the owner marked as their own are written as the
+  // owner's name, so every co-author view treats them as the owner. Done after
+  // the display-name correction so the rewrite uses the name visitors see.
+  const mine = new Set(selfNames(overrides).map(selfNameKey));
+  let bylinesChanged = false;
+  if (mine.size > 0) {
+    const owner = next.name;
+    const publications = next.publications.map(p => {
+      if (!p.authors?.some(a => mine.has(selfNameKey(a)))) return p;
+      bylinesChanged = true;
+      return { ...p, authors: p.authors.map(a => (mine.has(selfNameKey(a)) ? owner : a)) };
+    });
+    if (bylinesChanged) {
+      next = { ...next, publications };
+      applied.push({ field: 'self_name', note: null, verifiedVia: overrides.find(o => o.field === 'self_name')?.verified_via ?? 'orcid' });
+    }
+  }
+
+  // Co-author statistics were computed from the source list; recompute them
+  // when a correction changed who is on the papers or which papers count.
+  // Still source-derived: a correction can only remove names or papers, never
+  // add them, so it cannot inflate anything.
+  if (bylinesChanged || next.publications !== profile.publications) {
+    next = { ...next, metrics: { ...next.metrics, ...calculateCoAuthorMetrics(next.publications, next.name) } };
+  }
+
   return applied.length > 0 ? { ...next, corrections: applied } : next;
 }

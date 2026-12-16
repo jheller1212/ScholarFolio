@@ -3,7 +3,8 @@ import { X, Check, BadgeCheck, Loader2 } from 'lucide-react';
 import { OwnerDetailsForm, type OwnerDetails } from './corrections/OwnerDetailsForm';
 import { HideWorksPanel } from './corrections/HideWorksPanel';
 import { MergeRecordPanel } from './corrections/MergeRecordPanel';
-import { fetchProfileOverrides, hiddenWorkTitles } from '../services/corrections';
+import { SelfNamesPanel, type CoAuthorCandidate } from './corrections/SelfNamesPanel';
+import { fetchProfileOverrides, hiddenWorkTitles, selfNames } from '../services/corrections';
 
 interface ProfileCorrectionModalProps {
   onClose: () => void;
@@ -11,26 +12,34 @@ interface ProfileCorrectionModalProps {
   current: OwnerDetails;
   /** Titles currently on the profile, for the hide-a-paper list. */
   publicationTitles: string[];
+  /** Co-authors on the profile, most shared papers first, for "This is me". */
+  coAuthors: CoAuthorCandidate[];
 }
 
-type Tab = 'details' | 'papers' | 'records';
+type Tab = 'details' | 'papers' | 'names' | 'records';
 
 /**
  * Self-service corrections for an ORCID-verified profile owner: descriptive
  * details (title, affiliation, name, pronouns, bio), hiding papers that aren't
- * theirs, and merging a split OpenAlex record. Everything goes through the claim-profile function, which re-checks
+ * theirs, marking their own name variants listed as co-authors ("This is me"),
+ * and merging a split OpenAlex record. Everything goes through the claim-profile function, which re-checks
  * the verified claim and validates each value server-side. Metrics are never
  * editable.
  */
-export function ProfileCorrectionModal({ onClose, authorId, current, publicationTitles }: ProfileCorrectionModalProps) {
+export function ProfileCorrectionModal({ onClose, authorId, current, publicationTitles, coAuthors }: ProfileCorrectionModalProps) {
   const [tab, setTab] = useState<Tab>('details');
   const [savedDetails, setSavedDetails] = useState(false);
   const [dirty, setDirty] = useState(false);
   const [hidden, setHidden] = useState<string[] | null>(null);
+  const [mine, setMine] = useState<string[] | null>(null);
 
   useEffect(() => {
     let cancelled = false;
-    fetchProfileOverrides(authorId).then(o => { if (!cancelled) setHidden(hiddenWorkTitles(o)); });
+    fetchProfileOverrides(authorId).then(o => {
+      if (cancelled) return;
+      setHidden(hiddenWorkTitles(o));
+      setMine(selfNames(o));
+    });
     return () => { cancelled = true; };
   }, [authorId]);
 
@@ -59,6 +68,7 @@ export function ProfileCorrectionModal({ onClose, authorId, current, publication
         <div className="flex px-6 border-b border-gray-100 dark:border-slate-700" role="tablist">
           <button role="tab" aria-selected={tab === 'details'} className={tabClass('details')} onClick={() => setTab('details')}>Details &amp; bio</button>
           <button role="tab" aria-selected={tab === 'papers'} className={tabClass('papers')} onClick={() => setTab('papers')}>Papers that aren&rsquo;t mine</button>
+          <button role="tab" aria-selected={tab === 'names'} className={tabClass('names')} onClick={() => setTab('names')}>Names that are me</button>
           <button role="tab" aria-selected={tab === 'records'} className={tabClass('records')} onClick={() => setTab('records')}>Other records</button>
         </div>
 
@@ -75,6 +85,11 @@ export function ProfileCorrectionModal({ onClose, authorId, current, publication
             <div className="py-6 flex justify-center"><Loader2 className="h-5 w-5 animate-spin text-gray-400" /></div>
           ) : (
             <HideWorksPanel authorId={authorId} visibleTitles={publicationTitles} initialHidden={hidden} onChanged={() => setDirty(true)} />
+          ))}
+          {tab === 'names' && (mine === null ? (
+            <div className="py-6 flex justify-center"><Loader2 className="h-5 w-5 animate-spin text-gray-400" /></div>
+          ) : (
+            <SelfNamesPanel authorId={authorId} coAuthors={coAuthors} initialMine={mine} onChanged={() => setDirty(true)} />
           ))}
           {tab === 'records' && <MergeRecordPanel onMerged={() => setDirty(true)} />}
         </div>
