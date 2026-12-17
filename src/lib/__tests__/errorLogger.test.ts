@@ -70,3 +70,34 @@ describe('logError', () => {
     expect(insert).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('recoverFromStaleChunk', () => {
+  beforeEach(() => {
+    sessionStorage.clear();
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it.each([
+    "Failed to fetch dynamically imported module: https://scholarfolio.org/assets/UnwrappedStory-abc.js",
+    "error loading dynamically imported module: https://scholarfolio.org/assets/AboutPage-abc.js",
+    "'text/html' is not a valid JavaScript MIME type for module script 'https://scholarfolio.org/assets/UnwrappedStory-abc.js'.",
+  ])('recognises a stale chunk: %s', async (message) => {
+    const { recoverFromStaleChunk } = await import('../errorLogger');
+    expect(recoverFromStaleChunk(message)).toBe(true);
+  });
+
+  it('ignores ordinary errors', async () => {
+    const { recoverFromStaleChunk } = await import('../errorLogger');
+    expect(recoverFromStaleChunk("Cannot read properties of undefined (reading 'name')")).toBe(false);
+  });
+
+  it('reloads only once per tab', async () => {
+    const { recoverFromStaleChunk } = await import('../errorLogger');
+    const msg = 'Failed to fetch dynamically imported module: x.js';
+    expect(recoverFromStaleChunk(msg)).toBe(true);
+    expect(recoverFromStaleChunk(msg)).toBe(false);
+  });
+});

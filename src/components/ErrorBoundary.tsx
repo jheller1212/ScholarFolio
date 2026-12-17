@@ -1,6 +1,6 @@
 import { Component, ErrorInfo, ReactNode } from 'react';
 import { AlertTriangle } from 'lucide-react';
-import { logError } from '../lib/errorLogger';
+import { logError, recoverFromStaleChunk } from '../lib/errorLogger';
 
 interface Props {
   children: ReactNode;
@@ -33,6 +33,9 @@ export class ErrorBoundary extends Component<Props, State> {
       component: errorInfo.componentStack?.split('\n')[1]?.trim() || 'ErrorBoundary',
       action: 'react_render_crash',
     });
+    // A lazy view (the year-in-review story, the About page) from an old
+    // deploy lands here, not in the unhandledrejection handler: reload once.
+    recoverFromStaleChunk(error.message);
   }
 
   public render() {
