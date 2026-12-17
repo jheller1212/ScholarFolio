@@ -31,6 +31,38 @@ export function sortReleases(releases: ChangelogRelease[]): ChangelogRelease[] {
 
 export const CHANGELOG: ChangelogRelease[] = [
   {
+    date: '2026-12-17',
+    headline: 'Sturdier search, smarter names',
+    entries: [
+      { icon: 'search', text: 'When Google Scholar is unavailable, search and co-author links fall back to OpenAlex instead of failing', tag: 'improved' },
+      { icon: 'users', text: 'Titles, degrees and suffixes such as “Prof. Dr.”, “PhD” or “Jr.” no longer stop your own papers being recognised as yours', tag: 'fix' },
+      { icon: 'users', text: 'Claimed profiles can mark any co-author name as “This is me”, so your own name variants stop counting as collaborators. Publications and citations stay untouched', tag: 'new' },
+      { icon: 'wrench', text: 'Also: Safari now reloads by itself after a new release instead of showing an error when you open the year in review', tag: 'fix' },
+    ],
+  },
+  {
+    date: '2026-12-15',
+    headline: 'Your year in review',
+    entries: [
+      { icon: 'sparkles', text: 'An animated year-in-review story for every profile: your papers, citations, co-authors and venues of the year, with a quiz, trading cards and more. Free, no account needed', tag: 'new' },
+      { icon: 'heart', text: 'Share it as a link, an image or a video, with one-tap sharing to LinkedIn, Bluesky, X and Threads', tag: 'new' },
+      { icon: 'search', text: 'Paste an ORCID iD or an OpenAlex author link to build a portfolio from open data. It never costs a lookup', tag: 'new' },
+      { icon: 'chart', text: 'Every number checked: metric descriptions state the real formulas, journal badges only match the exact journal, and exports show their data date and source', tag: 'improved' },
+      { icon: 'eye', text: 'Easier to use for everyone: keyboard-friendly dialogs, better contrast, larger touch targets and dark mode on the About, Terms and Privacy pages', tag: 'improved' },
+      { icon: 'wrench', text: 'Also: papers signed with your paternal surname alone count as yours; claimed profiles can edit their short bio', tag: 'fix' },
+    ],
+  },
+  {
+    date: '2026-11-09',
+    headline: 'Clearer sources, kinder search',
+    entries: [
+      { icon: 'search', text: 'Name search tolerates a typo in the surname when nobody matches exactly', tag: 'improved' },
+      { icon: 'book', text: 'Every profile says where its numbers come from and when they were fetched', tag: 'improved' },
+      { icon: 'globe', text: 'Claimed profiles refresh themselves in the background once their cached data expires', tag: 'improved' },
+      { icon: 'shield', text: 'Accounts created with ORCID can add a real email address for updates, and linking ORCID keeps you in the account you are signed in to', tag: 'fix' },
+    ],
+  },
+  {
     date: '2026-10-02',
     headline: 'Free and open, with an example to look at first',
     entries: [
