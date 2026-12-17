@@ -141,11 +141,14 @@ export function logCaughtError(
 // A deploy replaces the hashed chunk files, so a tab open from before it 404s
 // when it lazy-loads a route it hasn't touched yet (CitationNetwork,
 // CitationsChart). The fix is simply to reload onto the new build — but only
-// once per tab, or a genuinely missing chunk would loop forever.
-const CHUNK_LOAD_FAILURE = /Failed to fetch dynamically imported module|error loading dynamically imported module|Importing a module script failed/i;
+// once per tab, or a genuinely missing chunk would loop forever. Netlify's SPA
+// fallback answers a missing chunk with index.html, which Safari reports as a
+// MIME type error rather than a failed import.
+const CHUNK_LOAD_FAILURE = /Failed to fetch dynamically imported module|error loading dynamically imported module|Importing a module script failed|is not a valid JavaScript MIME type/i;
 const RELOAD_MARKER = 'sf_chunk_reloaded';
 
-function recoverFromStaleChunk(message: string): boolean {
+/** Reload once onto the new build when a lazy chunk from an old deploy is gone. */
+export function recoverFromStaleChunk(message: string): boolean {
   if (!CHUNK_LOAD_FAILURE.test(message)) return false;
   try {
     if (sessionStorage.getItem(RELOAD_MARKER)) return false;
