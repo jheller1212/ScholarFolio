@@ -31,6 +31,14 @@ export function sortReleases(releases: ChangelogRelease[]): ChangelogRelease[] {
 
 export const CHANGELOG: ChangelogRelease[] = [
   {
+    date: '2026-12-22',
+    headline: 'Faster under load, better co-author counts',
+    entries: [
+      { icon: 'zap', text: 'Profiles need far fewer background requests, so the site stays responsive on busy days', tag: 'improved' },
+      { icon: 'users', text: 'A co-author who publishes under two spellings can now be counted as one person on your profile. Tell us through feedback and we will set it up', tag: 'new' },
+    ],
+  },
+  {
     date: '2026-12-17',
     headline: 'Sturdier search, smarter names',
     entries: [

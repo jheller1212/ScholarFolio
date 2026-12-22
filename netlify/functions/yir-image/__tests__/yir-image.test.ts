@@ -13,6 +13,10 @@ vi.mock('../../og-image/data.ts', async (importOriginal) => {
       if (query.startsWith('scholar_cache')) {
         return db.source?.data ? [{ data: db.source.data, expires_at: '2026-12-28T10:00:00Z' }] : [];
       }
+      if (query.startsWith('rpc/get_profile_overrides')) {
+        if (!db.source?.overrides) throw new Error('no overrides');
+        return db.source.overrides;
+      }
       return db.source?.claim ? [db.source.claim] : [];
     },
   };
@@ -54,6 +58,21 @@ describe('parseRequest', () => {
     for (const p of ['/og/yir/1999/A.png', '/og/yir/2027/A.png', '/og/yir/2026/A.jpg', '/og/yir/26/A.png', '/og/yir/2026/%E0%A4%A.png']) {
       expect(parseRequest(u(p), NOW)).toBeNull();
     }
+  });
+});
+
+describe('corrections', () => {
+  it('counts a co-author with two bylines once, like the profile page', async () => {
+    const publications = [
+      { title: 'A', year: YEAR, authors: ['Ada Lovelace', 'EC Brüggen'], citations: 1 },
+      { title: 'B', year: YEAR, authors: ['Ada Lovelace', 'L Brüggen'], citations: 1 },
+    ];
+    db.source = { data: { ...DATA, publications }, claim: null, snapshotDate: null };
+    // Labels wrap over several <text> lines, so compare the running text.
+    const cardText = async () => yearCardSvgFor('A', (await fetchYearSource('A'))!, YEAR, 'light')!.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ');
+    expect(await cardText()).toMatch(/2 co-authors this year/);
+    db.source.overrides = [{ field: 'co_author_alias', value: { name: 'L Brüggen', same_as: 'EC Brüggen' }, note: null, verified_via: 'admin' }];
+    expect(await cardText()).toMatch(/1 co-author this year/);
   });
 });
 
