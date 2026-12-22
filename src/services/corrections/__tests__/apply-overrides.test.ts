@@ -75,6 +75,33 @@ describe('self_name ("This is me")', () => {
   });
 });
 
+describe('co_author_alias', () => {
+  const paper = (title: string, authors: string[]): Publication => ({ title, authors, venue: 'Journal of Tests', year: 2026, citations: 3, url: '' });
+  const jonas = (...papers: string[][]): Author => ({
+    ...author([]), name: 'Jonas Heller', publications: papers.map((a, i) => paper(`P${i}`, a)),
+  });
+  const lisa = ov('co_author_alias', { name: 'L. Bruggen', same_as: 'EC Brüggen' });
+
+  it('writes one co-author under one byline and recomputes the counts', () => {
+    const out = applyProfileOverrides(jonas(['J Heller', 'EC Brüggen'], ['L Brüggen', 'J Heller']), [lisa]);
+    expect(out.publications.map(p => p.authors)).toEqual([['J Heller', 'EC Brüggen'], ['EC Brüggen', 'J Heller']]);
+    expect(out.metrics.totalCoAuthors).toBe(1);
+    expect(out.metrics.topCoAuthorPapers).toBe(2);
+    expect(out.corrections?.map(c => c.field)).toEqual(['co_author_alias']);
+  });
+
+  it('leaves a paper listing both names alone', () => {
+    const before = jonas(['J Heller', 'EC Brüggen', 'L Brüggen']);
+    expect(applyProfileOverrides(before, [lisa])).toBe(before);
+  });
+
+  it('ignores incomplete, self-referring and unmatched entries', () => {
+    const before = jonas(['J Heller', 'EC Brüggen']);
+    const bad = [ov('co_author_alias', 'x'), ov('co_author_alias', { name: 'EC Brüggen' }), ov('co_author_alias', { name: 'EC Bruggen', same_as: 'EC Brüggen' }), lisa];
+    expect(applyProfileOverrides(before, bad)).toBe(before);
+  });
+});
+
 describe('helpers', () => {
   it('selfNames accepts object and bare-string values; selfNameKey folds accents and dots', () => {
     expect(selfNames([ov('self_name', { name: 'C Bazán' }), ov('self_name', 'C. Bazan'), ov('title', 'X')])).toEqual(['C Bazán', 'C. Bazan']);

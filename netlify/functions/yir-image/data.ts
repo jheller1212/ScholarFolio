@@ -1,5 +1,6 @@
 import { computeYearInReview } from '../../../src/lib/yearInReview/compute';
 import { CARD_THEMES, renderYearCardSvg, type CardTheme } from '../../../src/lib/yearInReview/card';
+import { applyProfileOverrides, type ProfileOverride } from '../../../src/services/corrections/apply';
 import type { Author, Publication } from '../../../src/types/scholar';
 import { LATIN_TEXT, rest } from '../og-image/data.ts';
 
@@ -28,6 +29,8 @@ export interface YearSource {
   claim: { slug: string; display_name: string | null } | null;
   /** ISO day the cached figures were fetched. */
   snapshotDate: string | null;
+  /** Verified corrections, so the image agrees with the profile page. */
+  overrides?: ProfileOverride[];
 }
 
 // Every profile write sets expires_at to now + the scholar function's cache
@@ -41,13 +44,15 @@ export function snapshotFromExpiry(expiresAt: string | null | undefined): string
 
 export async function fetchYearSource(authorId: string): Promise<YearSource | null> {
   const cacheKey = `https://scholar.google.com/citations?user=${encodeURIComponent(authorId)}`;
-  const [dataRows, claimRows] = await Promise.all([
+  const [dataRows, claimRows, overrides] = await Promise.all([
     rest<{ data: CachedProfile; expires_at: string | null }>(`scholar_cache?url=eq.${encodeURIComponent(cacheKey)}&select=data,expires_at&limit=1`),
     rest<NonNullable<YearSource['claim']>>(`claimed_profiles?author_id=eq.${encodeURIComponent(authorId)}&select=slug,display_name&limit=1`),
+    // Best effort: a missing correction must not cost the whole image.
+    rest<ProfileOverride>(`rpc/get_profile_overrides?p_author_id=${encodeURIComponent(authorId)}`).catch(() => null),
   ]);
   const row = dataRows?.[0];
   if (!row?.data) return null; // the year card needs publications and the citation graph
-  return { data: row.data, claim: claimRows?.[0] ?? null, snapshotDate: snapshotFromExpiry(row.expires_at) };
+  return { data: row.data, claim: claimRows?.[0] ?? null, snapshotDate: snapshotFromExpiry(row.expires_at), overrides: overrides ?? [] };
 }
 
 const num = (v: unknown): number => {
@@ -97,7 +102,7 @@ export function isReviewYear(year: number, now: Date = new Date()): boolean {
  */
 export function yearCardSvgFor(authorId: string, source: YearSource, year: number, theme: CardTheme): string | null {
   if (!source.data) return null;
-  const author = toAuthor(source.data);
+  const author = applyProfileOverrides(toAuthor(source.data), source.overrides ?? []);
   const name = author.name || source.claim?.display_name?.trim() || '';
   if (!name || !LATIN_TEXT.test(name)) return null;
   author.name = name;
