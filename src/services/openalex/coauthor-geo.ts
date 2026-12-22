@@ -17,7 +17,42 @@ interface WorkResult {
 }
 
 interface InstitutionResult {
+  id?: string;
   geo?: { latitude?: number; longitude?: number };
+}
+
+const shortInstitutionId = (id: string) => id.replace('https://openalex.org/', '');
+
+/** Coordinates per institution id, in one request instead of one per
+ *  institution. Falls back to single lookups if the list request fails. */
+export async function fetchInstitutionGeo(
+  institutionIds: string[]
+): Promise<Map<string, { lat: number; lng: number }>> {
+  const geo = new Map<string, { lat: number; lng: number }>();
+  const add = (id: string, inst: InstitutionResult | null) => {
+    if (inst?.geo?.latitude != null && inst.geo.longitude != null) {
+      geo.set(id, { lat: inst.geo.latitude, lng: inst.geo.longitude });
+    }
+  };
+  // Sorted, so the same set of institutions shares one server-side cache entry.
+  const ids = [...new Set(institutionIds)].sort();
+  const batches: string[][] = [];
+  for (let i = 0; i < ids.length; i += 100) batches.push(ids.slice(i, i + 100));
+
+  await Promise.all(batches.map(async batch => {
+    const list = await oaFetchJson<{ results?: InstitutionResult[] }>(
+      `${OA_API_URL}/institutions?filter=ids.openalex:${batch.map(shortInstitutionId).join('|')}&select=id,geo&per_page=100&mailto=${OA_EMAIL}`
+    );
+    if (list?.results) {
+      const byShortId = new Map(list.results.map(r => [shortInstitutionId(r.id ?? ''), r]));
+      for (const id of batch) add(id, byShortId.get(shortInstitutionId(id)) ?? null);
+      return;
+    }
+    await Promise.all(batch.map(async id => add(id, await oaFetchJson<InstitutionResult>(
+      `${OA_API_URL}/institutions/${shortInstitutionId(id)}?select=geo&mailto=${OA_EMAIL}`
+    ))));
+  }));
+  return geo;
 }
 
 /**
@@ -188,17 +223,7 @@ export async function fetchCoAuthorGeoData(
     uniqueInstIds.add(m.oaInfo.institutionId);
   }
 
-  const geoCache = new Map<string, { lat: number; lng: number }>();
-  const geoPromises = [...uniqueInstIds].map(async instId => {
-    const sid = instId.replace('https://openalex.org/', '');
-    const data = await oaFetchJson<InstitutionResult>(
-      `${OA_API_URL}/institutions/${sid}?select=geo&mailto=${OA_EMAIL}`
-    );
-    if (data?.geo?.latitude != null && data?.geo?.longitude != null) {
-      geoCache.set(instId, { lat: data.geo.latitude, lng: data.geo.longitude });
-    }
-  });
-  await Promise.all(geoPromises);
+  const geoCache = await fetchInstitutionGeo([...uniqueInstIds]);
 
   // Build results
   let mainAuthorGeo: CoAuthorGeoData | null = null;

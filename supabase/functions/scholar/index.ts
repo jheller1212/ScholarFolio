@@ -2,6 +2,7 @@ import { createClient } from "npm:@supabase/supabase-js@2.39.3";
 import { DOMParser } from "npm:linkedom@0.16.8";
 import { hasMoreArticles, isAcceptableRefresh, isLikelyTruncated, SERP_MAX_PAGES, SERP_PAGE_SIZE } from "./pagination.ts";
 import { applyProfilePreview, extractSearchCandidates, nameMatchesQuery, PREVIEW_PROFILE_LIMIT, type SerpScholarSearchResponse } from "./searchCandidates.ts";
+import { mayBeUserToken, slimOpenAlexResponse } from "./openalexSlim.ts";
 
 const ALLOWED_ORIGINS = [
   'https://scholarfolio.org',
@@ -1174,7 +1175,7 @@ async function handleOpenAlexProxy(
 
   let json: any;
   try {
-    json = await resp.json();
+    json = slimOpenAlexResponse(await resp.json());
   } catch {
     return { status: 502, body: { error: 'OpenAlex returned invalid JSON' } };
   }
@@ -1288,19 +1289,6 @@ Deno.serve(async (req) => {
     const { profileUrl, action, query, cacheOnly } = requestData;
     const clientIp = getRequestIp(req);
 
-    // --- Authenticate user via JWT ---
-    const authHeader = req.headers.get('Authorization') || '';
-    const jwt = authHeader.replace('Bearer ', '');
-    let userId: string | null = null;
-
-    // Attempt auth on any non-empty bearer token
-    if (jwt) {
-      const { data: { user: authUser }, error: authError } = await supabase.auth.getUser(jwt);
-      if (!authError && authUser) {
-        userId = authUser.id;
-      }
-    }
-
     // --- OpenAlex proxy (server-keyed, cached, per-IP rate limited) ---
     if (action === 'openalex') {
       if (oaProxyRateLimited(clientIp)) {
@@ -1333,6 +1321,21 @@ Deno.serve(async (req) => {
         status: proxied.status,
         headers: { ...corsHeaders, 'Content-Type': 'application/json' },
       });
+    }
+
+    // --- Authenticate user via JWT ---
+    // Below the proxies on purpose: they never use the user, and one profile
+    // view makes dozens of proxy calls.
+    const authHeader = req.headers.get('Authorization') || '';
+    const jwt = authHeader.replace('Bearer ', '');
+    let userId: string | null = null;
+
+    // Anonymous visitors send the public key; only ask Auth about real user tokens
+    if (mayBeUserToken(jwt)) {
+      const { data: { user: authUser }, error: authError } = await supabase.auth.getUser(jwt);
+      if (!authError && authUser) {
+        userId = authUser.id;
+      }
     }
 
     // --- Author search by name (no credit cost, but rate limited) ---
